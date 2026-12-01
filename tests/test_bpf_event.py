@@ -324,6 +324,37 @@ def test_module_untrusted(modules, monkeypatch):
     finally:
         shutil.rmtree(d)
 
+def test_module_devel(monkeypatch):
+    # The build tree of perf-prof-devel builds a module without the source tree.
+    skip_if_installed()
+    top = tempfile.mkdtemp(prefix='perf_prof_bpf_event_')
+    try:
+        r = subprocess.run(['make', '-C', SRCTREE, 'devel-install', 'DESTDIR=' + top, 'DEVEL_DIR=/build'],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
+        build = top + '/build'
+        # Nothing in it names the source tree.
+        flags = open(build + '/Makefile').read()
+        assert SRCTREE not in flags
+        mod = os.path.join(top, 'mod')
+        os.mkdir(mod, 0o755)
+        for f in ('ext_switch.bpf.c', 'ext_switch.h', 'ext_switch.c'):
+            shutil.copy(os.path.join(MODULE_SRC, f), mod)
+        r = subprocess.run(['make', '-C', build, 'M=' + mod],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
+        assert SRCTREE not in r.stdout
+        monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', mod)
+        out, err = output(['trace', '-e', 'bpf:ext_switch', 'help'])
+        assert 'module: ' + os.path.join(mod, 'ext_switch.event.so') in out
+        assert not err, err
+        r = subprocess.run(['make', '-C', build, 'M=' + mod, 'bpf-event-clean'],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
+        assert not os.path.exists(os.path.join(mod, 'ext_switch.event.so'))
+    finally:
+        shutil.rmtree(top)
+
 def group_has_others(gid):
     """Does the group have a user besides this one?"""
     me = os.geteuid()
