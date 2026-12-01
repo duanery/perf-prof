@@ -87,3 +87,11 @@ __build: fixdep $(BPF_EVENT_DYNLIST)
 clean: fixdep-clean
 	+$(bin)
 	$(Q)rm -f $(OUTPUT)FEATURE-DUMP $(OUTPUT).config-detected $(BPF_EVENT_DYNLIST)
+
+# Build the BPF event sources of an external directory into modules:
+#     make bpf-event M=dir          dir/xxx.bpf.c -> dir/xxx.event.so
+#     make bpf-event-clean M=dir
+PHONY_BPF_EVENT := bpf-event bpf-event-clean
+.PHONY: $(PHONY_BPF_EVENT)
+$(PHONY_BPF_EVENT): fixdep
+	+$(Q)$(MAKE) -f $(srctree)/build/Makefile.bpf-event $@

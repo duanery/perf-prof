@@ -6,7 +6,9 @@
  * with -DBPF_EVENT_NAME=xxx, BPF_EVENT_SKEL naming the skeleton xxx.skel.h and,
  * if the source has a header xxx.h for its types, BPF_EVENT_TYPES naming it; so
  * listing 'xxx.event.o' in a Build file is all it takes to register the
- * source. It only wraps the skeleton in type-agnostic functions; everything
+ * source. build/Makefile.bpf-event compiles it the same way, as position
+ * independent code, into the module xxx.event.so of a source outside the
+ * tree. It only wraps the skeleton in type-agnostic functions; everything
  * else about the source lives in src/bpf_event.c.
  */
 #include <stdint.h>
