@@ -17,6 +17,24 @@
 #ifdef __BPF__
 #define BPF_EVENT_DESC(desc) \
     const volatile char BPF_EVENT_DESC_VAR[] = desc
+
+/*
+ * Kernel constraint: vmlinux.h is dumped from the kernel BTF, which may not
+ * include the anonymous enums of uapi/linux/bpf.h. Define the missing ones;
+ * they are fixed uapi values, and the macro overrides the enum when present.
+ */
+#ifndef BPF_ANY
+#define BPF_ANY             0
+#endif
+#ifndef BPF_NOEXIST
+#define BPF_NOEXIST         1
+#endif
+#ifndef BPF_EXIST
+#define BPF_EXIST           2
+#endif
+#ifndef BPF_F_CURRENT_CPU
+#define BPF_F_CURRENT_CPU   0xffffffffULL
+#endif
 #endif
 
 #endif
