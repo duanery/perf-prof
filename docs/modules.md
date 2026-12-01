@@ -253,7 +253,18 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
     用 `perf_output()` 输出整个结构体；`src/bpf-skel/Build` 加 `xxx.event.o`。skeleton 由模板生成，缺 `bpf_event_desc` 或 `perf_events` 编译失败。
     需要源自己的配置（跟踪进程、写 rodata）加 `ops->prepare`；结构体里有通用打印表达不了的内容（采样栈等）加 `ops->print`，`BPF_EVENT_OPS(xxx, &ops)` 注册。
     范例：`bpf_sched_rundelay.c`（单进程）、`bpf_kvm_exit.c`（prepare + print，与 `bpf:kvm_exit` 分析器共用）。
+  - **模块**：同样的源放在树外，`make M=dir`（`build/Makefile.bpf-event`）编成 `dir/xxx.event.so`，`make M=dir install` 装进默认目录，`make M=dir clean` 连同装进去的同名 `.event.so` 一起删；
+    `xxx.c` 是可选的 ops，`vmlinux.h` 可换成目标内核的（如 vmf）。第一次查询注册表时从 `$PERF_PROF_BPF_EVENT_PATH` 与
+    `/usr/lib64/perf-prof/bpf-events` `dlopen()`，构造函数照常注册，之后与内置源无区别；`help` 多一行 `module:`。
+    模块绑定 perf-prof 导出的 libbpf 与两个注册函数（链接时的 version script：`perf-prof.map`、`lib/bpf/libbpf.map`），不自带。
+    以后要导出给模块的函数加进 `perf-prof.map` 的新版本节点。没有源码时装 `perf-prof-devel`，
+    `make -C /usr/lib64/perf-prof/build M=$PWD`（`make devel-install` 生成，`build/Makefile.devel`；装的就是根目录的 `Makefile`）。设计见
+    [plans/2026-11-27-bpf-event-module-design.md](plans/2026-11-27-bpf-event-module-design.md)。
 - **注意事项**：
+  - **模块的 ABI**：`BPF_EVENT_ABI` 覆盖 `struct bpf_event_skel` / `bpf_event_ops` / `bpf_event_scope` 与两个注册函数，
+    改动后已编译的模块无法兼容时加一，模块按版本被拒绝而不是崩溃。名字先注册者得（内置源不会被模块替换），模块的 ops
+    只绑定本模块的源；模块文件与目录须属 root、当前用户或 `$SUDO_UID`，其他人不可写，组可写时组里只能有这些用户
+    （自己用 umask 002 编的可以，组里有别人的不行）。模块不卸载。
   - **只能采样**：计数模式（stat、hrcount、hrtimer 的 `sample_period == 0`）被拒绝；BPF 输出的 period 恒为 0。
   - **每个实例自己 open 一份 skeleton**：libbpf 不允许同一个 object 再次 load，过滤器与 prepare 又会改 object，不能共用。
   - **scope**：`-C` 为 cpu scope，`-p/-t` 为进程 scope（`tp_bpf_scope()` 给出去重后的 tgid 列表），要求源有 `ops->prepare`；

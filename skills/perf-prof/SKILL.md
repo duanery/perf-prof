@@ -336,7 +336,10 @@ perf-prof top -h
    -e 'uretprobe:/lib64/libc.so.6:0x123abc'
    ```
 
-   **BPF 事件源**：perf-prof 内置的 BPF 程序产生的事件，用法与 tracepoint 相同：
+   **BPF 事件源**：perf-prof 内置或模块中的 BPF 程序产生的事件，用法与 tracepoint 相同。模块是树外编译的
+   `xxx.event.so`（有源码：`make M=dir`；装了 `perf-prof-devel`：`make -C /usr/lib64/perf-prof/build M=$PWD`；
+   可按目标内核如 vmf 的 `vmlinux.h` 编译；模块须属 root、当前用户或 sudo 用户，其他人不可写），放在
+   `/usr/lib64/perf-prof/bpf-events/` 或 `PERF_PROF_BPF_EVENT_PATH` 指定的目录，自动加载：
    ```bash
    perf-prof list bpf                                  # 列出
    perf-prof trace -e bpf:sched_rundelay help          # 说明与字段
