@@ -95,3 +95,10 @@ PHONY_BPF_EVENT := bpf-event bpf-event-clean
 .PHONY: $(PHONY_BPF_EVENT)
 $(PHONY_BPF_EVENT): fixdep
 	+$(Q)$(MAKE) -f $(srctree)/build/Makefile.bpf-event $@
+
+# The same without the source tree, from the files of perf-prof-devel:
+#     make devel-install DESTDIR=root [DEVEL_DIR=/usr/lib64/perf-prof/build]
+#     make -C $(DEVEL_DIR) M=dir
+.PHONY: devel-install
+devel-install: fixdep
+	+$(Q)$(MAKE) -f $(srctree)/build/Makefile.devel $@
