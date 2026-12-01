@@ -124,7 +124,7 @@ export srctree OUTPUT CC LD CFLAGS V
 
 build := -f $(srctree)/build/Makefile.build dir=. obj
 
-DYNAMIC_LIST_FILE := $(OUTPUT)libtraceevent-dynamic-list
+DYNAMIC_LIST_FILE := $(OUTPUT)libtraceevent.map
 
 PLUGINS  = plugin_jbd2.so
 PLUGINS += plugin_hrtimer.so
@@ -151,7 +151,7 @@ __plugin_obj = $(notdir $@)
 $(PLUGINS_IN): force
 	$(Q)$(MAKE) $(build)=$(plugin_obj)
 
-$(OUTPUT)libtraceevent-dynamic-list: $(PLUGINS)
+$(OUTPUT)libtraceevent.map: $(PLUGINS)
 	$(QUIET_GEN)$(call do_generate_dynamic_list_file, $(PLUGINS), $@)
 
 $(OUTPUT)%.so: $(OUTPUT)%-in.o
@@ -194,17 +194,22 @@ define do_install_plugins
        done
 endef
 
+# The symbols the plugins bind to, as a version script: perf-prof links with
+# --export-dynamic and the version scripts of perf-prof.map and libbpf.map, and
+# only the symbols of a version node are exported. The node is named because an
+# anonymous one cannot be combined with those.
 define do_generate_dynamic_list_file
 	symbol_type=`$(NM) -u -D $1 | awk 'NF>1 {print $$1}' | \
 	xargs echo "U w W" | tr 'w ' 'W\n' | sort -u | xargs echo`;\
 	if [ "$$symbol_type" = "U W" ];then				\
-		(echo '{';                                              \
+		(echo 'PERF_PROF_TRACEEVENT_1 {';                       \
+		 echo '	global:';                                       \
 		$(NM) -u -D $1 | awk 'NF>1 {sub("@.*", "", $$2); print "\t"$$2";"}' | sort -u;\
 		echo '};';                                              \
 		) > $2;                                                 \
 	else                                                            \
 		(echo Either missing one of [$1] or bad version of $(NM)) 1>&2;\
-		fi
+	fi
 endef
 
 install: $(PLUGINS)
@@ -214,7 +219,7 @@ install: $(PLUGINS)
 clean:
 	$(call QUIET_CLEAN, trace_plugins) \
 		$(RM) *.o *~ $(TARGETS) *.a *.so $(VERSION_FILES) .*.d .*.cmd; \
-		$(RM) $(OUTPUT)libtraceevent-dynamic-list \
+		$(RM) $(OUTPUT)libtraceevent.map \
 		$(RM) TRACEEVENT-CFLAGS tags TAGS;
 
 PHONY += force plugins

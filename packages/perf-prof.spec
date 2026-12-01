@@ -102,6 +102,8 @@ strip -g %{name}
 %install
 rm -rf %{buildroot}
 mkdir -p %{buildroot}/usr/bin/ %{buildroot}%{PLUGINS_DIR} %{buildroot}/etc/bash_completion.d/ %{buildroot}/usr/share/doc/%{name}
+# BPF event modules (*.event.so, make M=dir install) are loaded from here.
+mkdir -p %{buildroot}%{LIB_DIR}/bpf-events
 install -m 0755 -o root -g root %{name} %{buildroot}/usr/bin/
 install -m 0755 -o root -g root flamegraph.pl %{buildroot}/usr/bin/
 install -m 0755 -o root -g root trace2heatmap.pl %{buildroot}/usr/bin/
@@ -136,6 +138,7 @@ patchelf --set-rpath %{PYTHON_DIR}/lib %{buildroot}/usr/bin/%{name}
 /usr/bin/flamegraph.pl
 /usr/bin/trace2heatmap.pl
 %{PLUGINS_DIR}
+%dir %{LIB_DIR}/bpf-events
 %{TOOLS_DIR}
 %if %{standalone}
 %{PYTHON_DIR}

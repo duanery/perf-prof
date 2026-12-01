@@ -4,7 +4,9 @@
 /*
  * BPF event sources: each src/bpf-skel/xxx.bpf.c listed as 'xxx.event.o' in
  * its Build file becomes the event `bpf:xxx', usable with -e like a
- * tracepoint. See src/bpf_event.c for the conventions a source follows.
+ * tracepoint. A source built outside, as a module xxx.event.so, is loaded
+ * at run time and is no different. See src/bpf_event.c for the
+ * conventions a source follows.
  *
  * This module knows the BPF side only: the registry, the event struct read
  * from BTF, and (per instance) the BPF object and its PERF_COUNT_SW_BPF_OUTPUT
@@ -15,11 +17,19 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <errno.h>
-#include <linux/compiler.h>     /* __PASTE */
-#include <linux/stringify.h>    /* __stringify */
-
+/* The module wrappers below are for the sources outside the tree as well, which
+ * include this header alone: it takes no header of perf-prof's include/.
+ */
 #ifndef __ctor
 #define __ctor __attribute__((constructor))
+#endif
+#ifndef __PASTE
+#define ___PASTE(a, b) a##b
+#define __PASTE(a, b) ___PASTE(a, b)
+#endif
+#ifndef __stringify
+#define __stringify_1(x...) #x
+#define __stringify(x...) __stringify_1(x)
 #endif
 
 struct bpf_object;
@@ -84,20 +94,27 @@ struct bpf_event_ops {
 
 /*
  * The version of this registration interface: struct bpf_event_skel, struct
- * bpf_event_ops, struct bpf_event_scope and the two functions below. A
- * source compiled against one version passes it in through the macros, and
+ * bpf_event_ops, struct bpf_event_scope and the two functions below. A module
+ * is compiled against one version and passes it in through the macros, and
  * is refused if perf-prof has another: bump it with any change to them that
- * an already compiled source would not survive.
+ * an already built module would not survive.
  */
 #define BPF_EVENT_ABI 1
 
-void bpf_event_register(const char *name, const struct bpf_event_skel *skel, int abi);
+/*
+ * Called from the constructors, of perf-prof itself or of a module being
+ * loaded, which also exports them to modules. A name already taken, or
+ * another @abi, is reported and refused.
+ */
+#define BPF_EVENT_API __attribute__((visibility("default")))
+BPF_EVENT_API void bpf_event_register(const char *name, const struct bpf_event_skel *skel, int abi);
 /*
  * The ops come from another .c, and constructors run in no particular order:
  * they are kept aside and bound by name the first time the registry is
- * queried, which is also when ops naming no source are reported.
+ * queried, which is also when ops naming no source are reported. They only
+ * bind to a source of the same module, or of perf-prof itself.
  */
-void bpf_event_register_ops(const char *name, const struct bpf_event_ops *ops, int abi);
+BPF_EVENT_API void bpf_event_register_ops(const char *name, const struct bpf_event_ops *ops, int abi);
 
 #define BPF_EVENT_REGISTER(name, skel) \
     __ctor static void __PASTE(bpf_event_register_, name)(void) \
@@ -106,12 +123,22 @@ void bpf_event_register_ops(const char *name, const struct bpf_event_ops *ops, i
     __ctor static void __PASTE(bpf_event_ops_, name)(void) \
     { bpf_event_register_ops(__stringify(name), ops, BPF_EVENT_ABI); }
 
+/* Where the modules are, after the directories of $PERF_PROF_BPF_EVENT_PATH. */
+#ifndef BPF_EVENT_DIR
+#define BPF_EVENT_DIR "/usr/lib64/perf-prof/bpf-events"
+#endif
+
 /* bpf_event_start() flags */
 #define BPF_EVENT_USERSPACE_OK  0x1     /* may start without the filter if it cannot go into the kernel */
 
 #ifdef CONFIG_LIBBPF
 
 /* ---- sources ---- */
+/*
+ * The first of these also loads the modules, every *.event.so in the
+ * directories of $PERF_PROF_BPF_EVENT_PATH (separated by ':') and then in
+ * BPF_EVENT_DIR. A module that cannot be loaded is reported and skipped.
+ */
 struct bpf_event_source *bpf_event_source_find(const char *name);   /* NULL: none */
 /* Iterate in name order: @prev NULL gives the first, NULL ends. */
 struct bpf_event_source *bpf_event_source_next(struct bpf_event_source *prev);

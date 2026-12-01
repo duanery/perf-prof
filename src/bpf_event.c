@@ -25,11 +25,24 @@
  *
  * Everything here about a source is read from the opened skeleton, without
  * loading it, so list and help work unprivileged.
+ *
+ * A source can also be a module, an xxx.event.so built outside the tree from
+ * the same bpf_event.tmpl.c, loaded with dlopen() the first time the registry
+ * is queried. Its constructors register it just as above; libbpf and the two
+ * register functions are exported to it by perf-prof (perf-prof.map,
+ * lib/bpf/libbpf.map).
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <limits.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <dlfcn.h>
+#include <sys/stat.h>
+#include <pwd.h>
+#include <grp.h>
 #include <monitor.h>
 #include <expr.h>
 #include <bpf_event.h>
@@ -44,9 +57,12 @@
 #include <bpf_expr_filter.h>
 #include <bpf-skel/bpf_event.bpf.h>
 
+#define BPF_EVENT_MODULE_SUFFIX ".event.so"
+
 struct bpf_event_source {
     struct bpf_event_source *next;      /* registry, sorted by name */
     const char *name;
+    const char *module;                 /* the path of its .event.so, NULL if built in */
     const struct bpf_event_skel *skel;
     const struct bpf_event_ops *ops;
 
@@ -64,7 +80,14 @@ struct bpf_event_source {
 struct bpf_event_pending_ops {
     struct bpf_event_pending_ops *next;
     const char *name;
+    const char *module;
     const struct bpf_event_ops *ops;
+};
+
+/* A loaded .event.so. Never unloaded: its sources point into it until exit. */
+struct bpf_event_module {
+    struct bpf_event_module *next;
+    char *path;                         /* realpath() */
 };
 
 struct bpf_event {
@@ -76,13 +99,18 @@ struct bpf_event {
 
 static struct bpf_event_source *sources;
 static struct bpf_event_pending_ops *pending_ops;
+static struct bpf_event_module *modules;
+/* The module being dlopen()ed, whose constructors are registering; NULL for perf-prof's own. */
+static const char *loading;
+
+static struct bpf_event_source *source_lookup(const char *name);
 
 static bool abi_ok(const char *name, int abi)
 {
     if (abi == BPF_EVENT_ABI)
         return true;
-    fprintf(stderr, "bpf:%s: built for BPF event ABI %d, perf-prof has %d, rebuild it\n",
-            name, abi, BPF_EVENT_ABI);
+    fprintf(stderr, "bpf:%s: %s is built for BPF event ABI %d, perf-prof has %d, rebuild it\n",
+            name, loading ? : "perf-prof", abi, BPF_EVENT_ABI);
     return false;
 }
 
@@ -92,10 +120,18 @@ void bpf_event_register(const char *name, const struct bpf_event_skel *skel, int
 
     if (!abi_ok(name, abi))
         return;
+    src = source_lookup(name);
+    if (src) {
+        fprintf(stderr, "bpf:%s: already registered by %s, the one of %s is ignored\n",
+                name, src->module ? : "perf-prof", loading ? : "perf-prof");
+        return;
+    }
+
     src = calloc(1, sizeof(*src));
     if (!src)
         return;
     src->name = name;
+    src->module = loading;
     src->skel = skel;
 
     for (p = &sources; *p && strcmp((*p)->name, name) < 0; p = &(*p)->next)
@@ -114,6 +150,7 @@ void bpf_event_register_ops(const char *name, const struct bpf_event_ops *ops, i
     if (!pend)
         return;
     pend->name = name;
+    pend->module = loading;
     pend->ops = ops;
     pend->next = pending_ops;
     pending_ops = pend;
@@ -129,7 +166,10 @@ static struct bpf_event_source *source_lookup(const char *name)
     return NULL;
 }
 
-/* All constructors have run by the time anyone queries the registry. */
+/*
+ * All constructors have run by the time anyone queries the registry. The ops
+ * of a module only go to its own sources, not to perf-prof's or another's.
+ */
 static void bind_pending_ops(void)
 {
     struct bpf_event_pending_ops *pend;
@@ -138,22 +178,188 @@ static void bind_pending_ops(void)
     while ((pend = pending_ops)) {
         pending_ops = pend->next;
         src = source_lookup(pend->name);
-        if (src)
+        if (src && src->module == pend->module)
             src->ops = pend->ops;
         else
-            fprintf(stderr, "bpf event: BPF_EVENT_OPS(%s) names no source\n", pend->name);
+            fprintf(stderr, "bpf event: BPF_EVENT_OPS(%s) names no source of %s\n",
+                    pend->name, pend->module ? : "perf-prof");
         free(pend);
     }
 }
 
+/*
+ * The users who may have written a module: root, the user running perf-prof,
+ * and the user who ran it with sudo (a module built as oneself, loaded by
+ * `sudo perf-prof'). Whoever sets the environment of perf-prof, SUDO_UID
+ * included, can already make it load anything with PERF_PROF_BPF_EVENT_PATH.
+ */
+static bool uid_trusted(uid_t uid)
+{
+    const char *sudo = getenv("SUDO_UID");
+
+    return uid == 0 || uid == geteuid() || (sudo && uid == (uid_t)strtoul(sudo, NULL, 10));
+}
+
+/* Is the group made of trusted users only, like the private group of a user? */
+static bool group_trusted(gid_t gid)
+{
+    struct group *gr = getgrgid(gid);
+    struct passwd *pw;
+    bool trusted = true;
+    char **mem;
+
+    for (mem = gr ? gr->gr_mem : NULL; mem && *mem && trusted; mem++)
+        if ((pw = getpwnam(*mem)) && !uid_trusted(pw->pw_uid))
+            trusted = false;
+    // gr_mem has the members besides those whose primary group it is.
+    setpwent();
+    while (trusted && (pw = getpwent()))
+        if (pw->pw_gid == gid && !uid_trusted(pw->pw_uid))
+            trusted = false;
+    endpwent();
+    return trusted;
+}
+
+/*
+ * dlopen() runs the code of a module as perf-prof, usually root: only take
+ * files and directories that no one but the trusted users can have replaced.
+ * Writable by the group is fine when the group is only such users, which is
+ * what a umask of 002 gives on a system with private groups.
+ */
+static bool module_trusted(const char *path)
+{
+    struct stat st;
+
+    if (stat(path, &st) < 0)
+        return false;
+    if (!uid_trusted(st.st_uid)) {
+        fprintf(stderr, "bpf events: %s is owned by uid %u, not root or you, not loaded (chown it)\n",
+                path, (unsigned)st.st_uid);
+        return false;
+    }
+    if (st.st_mode & S_IWOTH) {
+        fprintf(stderr, "bpf events: %s is writable by others, not loaded (chmod o-w it)\n", path);
+        return false;
+    }
+    if ((st.st_mode & S_IWGRP) && !group_trusted(st.st_gid)) {
+        fprintf(stderr, "bpf events: %s is writable by group %u, which has other users, not loaded (chmod g-w it)\n",
+                path, (unsigned)st.st_gid);
+        return false;
+    }
+    return true;
+}
+
+static int module_filter(const struct dirent *d)
+{
+    size_t len = strlen(d->d_name), sfx = strlen(BPF_EVENT_MODULE_SUFFIX);
+
+    return len > sfx && strcmp(d->d_name + len - sfx, BPF_EVENT_MODULE_SUFFIX) == 0;
+}
+
+static void load_module(const char *dir, const char *file)
+{
+    char path[PATH_MAX], real[PATH_MAX];
+    struct bpf_event_module *m;
+    struct bpf_event_source *src;
+    int before = 0, after = 0;
+    void *handle;
+
+    if (snprintf(path, sizeof(path), "%s/%s", dir, file) >= (int)sizeof(path) ||
+        !realpath(path, real))
+        return;
+    // A directory given twice, or by two of its names.
+    for (m = modules; m; m = m->next)
+        if (strcmp(m->path, real) == 0)
+            return;
+    if (!module_trusted(real))
+        return;
+
+    m = calloc(1, sizeof(*m));
+    if (!m || !(m->path = strdup(real))) {
+        free(m);
+        return;
+    }
+    for (src = sources; src; src = src->next)
+        before++;
+
+    /*
+     * RTLD_LOCAL: the modules do not see each other's symbols, all of them
+     * having bpf_event.tmpl.c's. RTLD_NOW: a symbol perf-prof does not export
+     * fails here, not in the middle of tracing. The constructors run inside.
+     */
+    loading = m->path;
+    handle = dlopen(real, RTLD_NOW | RTLD_LOCAL);
+    loading = NULL;
+    if (!handle) {
+        fprintf(stderr, "bpf events: cannot load: %s\n", dlerror());
+        free(m->path);
+        free(m);
+        return;
+    }
+    m->next = modules;
+    modules = m;
+
+    for (src = sources; src; src = src->next)
+        after++;
+    if (after == before)
+        fprintf(stderr, "bpf events: %s registers no BPF event source\n", real);
+}
+
+static void load_dir(const char *dir, bool missing_ok)
+{
+    struct dirent **list;
+    bool trusted;
+    int i, n;
+
+    n = scandir(dir, &list, module_filter, alphasort);
+    if (n < 0) {
+        if (!missing_ok || errno != ENOENT)
+            fprintf(stderr, "bpf events: cannot read %s: %s\n", dir, strerror(errno));
+        return;
+    }
+    trusted = n > 0 && module_trusted(dir);
+    for (i = 0; i < n; i++) {
+        if (trusted)
+            load_module(dir, list[i]->d_name);
+        free(list[i]);
+    }
+    free(list);
+}
+
+/*
+ * Once, before the first query: perf-prof's own sources are registered by
+ * then, so a module cannot take their names. The directories of the
+ * environment come first, in their order; the files of a directory in name
+ * order. Later sources of a name taken are refused.
+ */
+static void load_modules(void)
+{
+    static bool loaded;
+    const char *env = getenv("PERF_PROF_BPF_EVENT_PATH");
+    char *dirs, *dir, *saveptr = NULL;
+
+    if (loaded)
+        return;
+    loaded = true;
+
+    if (env && (dirs = strdup(env))) {
+        for (dir = strtok_r(dirs, ":", &saveptr); dir; dir = strtok_r(NULL, ":", &saveptr))
+            load_dir(dir, false);
+        free(dirs);
+    }
+    load_dir(BPF_EVENT_DIR, true);
+}
+
 struct bpf_event_source *bpf_event_source_find(const char *name)
 {
+    load_modules();
     bind_pending_ops();
     return source_lookup(name);
 }
 
 struct bpf_event_source *bpf_event_source_next(struct bpf_event_source *prev)
 {
+    load_modules();
     bind_pending_ops();
     return prev ? prev->next : sources;
 }
@@ -201,6 +407,7 @@ bad:
 static __attribute__((destructor)) void bpf_event_sources_free(void)
 {
     struct bpf_event_source *src;
+    struct bpf_event_module *m;
 
     bind_pending_ops();
     while ((src = sources)) {
@@ -209,6 +416,11 @@ static __attribute__((destructor)) void bpf_event_sources_free(void)
         if (src->s)
             src->skel->destroy(src->s);
         free(src);
+    }
+    while ((m = modules)) {
+        modules = m->next;
+        free(m->path);
+        free(m);
     }
 }
 
@@ -268,6 +480,8 @@ void bpf_event_source_help(struct bpf_event_source *src)
 
     st = btf__type_by_id(src->btf, src->type_id);
     printf("name: bpf:%s\n", src->name);
+    if (src->module)
+        printf("module: %s\n", src->module);
     if (src->desc && src->desc[0])
         printf("desc: %s\n", src->desc);
     printf("format: %s %s, size %d\n", btf_is_union(st) ? "union" : "struct",

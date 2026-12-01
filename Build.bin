@@ -7,6 +7,13 @@ LIBS_perf-prof-$(CONFIG_LIBELF)     += -lelf
 LIBS_perf-prof-$(CONFIG_LZMA)       += -llzma
 LIBS_perf-prof-$(CONFIG_LIBBPF)     += -lz
 perf-prof-libs-$(CONFIG_LIBBPF)     += lib/bpf/libbpf.a
+# What perf-prof exports to the modules it loads (perf-prof.map): the BPF event
+# sources bind to its own static libbpf (lib/bpf/libbpf.map, with the versions
+# of its symbols) and to the two register functions. --export-dynamic makes the
+# globals of the binary dynamic symbols; the version scripts decide which of
+# them are exported.
+LIBS_perf-prof-$(CONFIG_LIBBPF)     += -Wl,--version-script=$(srctree)/perf-prof.map
+LIBS_perf-prof-$(CONFIG_LIBBPF)     += -Wl,--version-script=$(srctree)/lib/bpf/libbpf.map
 LIBS_perf-prof-$(CONFIG_CPLUS_DEMANGLE) += -liberty
 LIBS_perf-prof-$(CONFIG_CXX_DEMANGLE)   += -lstdc++
 LIBS_perf-prof-$(CONFIG_LIBTCMALLOC)    += -ltcmalloc
@@ -15,7 +22,8 @@ LIBS_perf-prof-$(CONFIG_LIBUNWIND)      += -lunwind -lunwind-$(LIBUNWIND_ARCH)
 perf-prof-libs += lib/perf/libperf.a lib/api/libapi.a
 perf-prof-libs += lib/traceevent/libtraceevent.a lib/subcmd/libsubcmd.a
 perf-prof-libs += $(perf-prof-libs-y)
-LDFLAGS_perf-prof += -lpthread -ldl -lm -Wl,--dynamic-list=$(OUTPUT)lib/traceevent/plugins/libtraceevent-dynamic-list
+LDFLAGS_perf-prof += -lpthread -ldl -lm -Wl,--export-dynamic
+LDFLAGS_perf-prof += -Wl,--version-script=$(OUTPUT)lib/traceevent/plugins/libtraceevent.map
 LDFLAGS_perf-prof += $(LIBS_perf-prof-y)
 ifeq ($(CONFIG_LIBPYTHON), y)
     LDFLAGS_perf-prof += $(PYTHON_EMBED_LDFLAGS) $(PYTHON_EMBED_LDOPTS)
