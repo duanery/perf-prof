@@ -7,6 +7,7 @@ LIBS_perf-prof-$(CONFIG_LIBELF)     += -lelf
 LIBS_perf-prof-$(CONFIG_LZMA)       += -llzma
 LIBS_perf-prof-$(CONFIG_LIBBPF)     += -lz
 perf-prof-libs-$(CONFIG_LIBBPF)     += lib/bpf/libbpf.a
+LIBS_perf-prof-$(CONFIG_LIBBPF)     += -Wl,--dynamic-list=$(OUTPUT)src/bpf_event-dynamic-list
 LIBS_perf-prof-$(CONFIG_CPLUS_DEMANGLE) += -liberty
 LIBS_perf-prof-$(CONFIG_CXX_DEMANGLE)   += -lstdc++
 LIBS_perf-prof-$(CONFIG_LIBTCMALLOC)    += -ltcmalloc

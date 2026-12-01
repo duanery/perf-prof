@@ -62,6 +62,17 @@ endif
 
 bin = $(Q)$(MAKE) -f $(srctree)/build/Makefile.bin dir=. $@
 
+# What perf-prof exports to the BPF event modules (xxx.event.so, see
+# src/bpf_event.c), which bind to perf-prof's own static libbpf and register
+# functions instead of linking any: the API of libbpf.map and the two
+# functions. Linked with by Build.bin.
+BPF_EVENT_DYNLIST := $(OUTPUT)src/bpf_event-dynamic-list
+$(BPF_EVENT_DYNLIST): $(srctree)/lib/bpf/libbpf.map $(srctree)/Makefile
+	$(Q)mkdir -p $(dir $@)
+	$(Q)awk 'BEGIN { print "{"; print "\tbpf_event_register;"; print "\tbpf_event_register_ops;" } \
+	         /^[ \t]+[A-Za-z_][A-Za-z0-9_]*;$$/ { print "\t" $$1 } \
+	         END { print "};" }' $< > $@
+
 # The sub-make is hidden inside $(bin), so make cannot spot the literal
 # $(MAKE) in the recipe and will not pass the jobserver down ("warning:
 # jobserver unavailable: using -j1"). The '+' prefix marks the line as a
@@ -70,9 +81,9 @@ bin = $(Q)$(MAKE) -f $(srctree)/build/Makefile.bin dir=. $@
 # Build fixdep serially first: every lib/*/Makefile declares 'all: fixdep',
 # so under -j they would otherwise race each other writing the same
 # build/fixdep.o and build/fixdep binary.
-__build: fixdep
+__build: fixdep $(BPF_EVENT_DYNLIST)
 	+$(bin)
 
 clean: fixdep-clean
 	+$(bin)
-	$(Q)rm -f $(OUTPUT)FEATURE-DUMP $(OUTPUT).config-detected
+	$(Q)rm -f $(OUTPUT)FEATURE-DUMP $(OUTPUT).config-detected $(BPF_EVENT_DYNLIST)
