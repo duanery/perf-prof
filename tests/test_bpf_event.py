@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 
+import grp
 import os
 import platform
+import pwd
+import shutil
+import subprocess
 import tempfile
 import time
 import pytest
@@ -214,3 +218,173 @@ def test_sql(runtime, memleak_check):
                                 'WHERE rundelay > 0 AND prio >= 100 GROUP BY comm ORDER BY n DESC LIMIT 3'])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
+
+
+#
+# Modules: a source built outside the tree by 'make M=dir' into
+# dir/xxx.event.so, loaded from $PERF_PROF_BPF_EVENT_PATH.
+#
+SRCTREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MODULE_SRC = os.path.join(SRCTREE, 'tests', 'bpf-event')
+
+def skip_if_installed():
+    # A bpf:ext_switch already in the default module directory is loaded
+    # without the environment, and keeps the name.
+    out, err = output(['list', 'bpf'])
+    if 'bpf:ext_switch' in out.split():
+        pytest.skip("bpf:ext_switch is loaded from the default module directory, remove it")
+
+@pytest.fixture(scope='module')
+def modules():
+    """
+    good/ext_switch.event.so: bpf:ext_switch with its own print.
+    bad/sched_rundelay.event.so: takes the name of a built-in source, and
+    registers another source for an ABI perf-prof does not have.
+    """
+    skip_if_installed()
+    top = tempfile.mkdtemp(prefix='perf_prof_bpf_event_')
+    good, bad = os.path.join(top, 'good'), os.path.join(top, 'bad')
+    os.mkdir(good, 0o755)
+    os.mkdir(bad, 0o755)
+    for f in ('ext_switch.bpf.c', 'ext_switch.h', 'ext_switch.c'):
+        shutil.copy(os.path.join(MODULE_SRC, f), good)
+    shutil.copy(os.path.join(MODULE_SRC, 'ext_switch.bpf.c'), os.path.join(bad, 'sched_rundelay.bpf.c'))
+    shutil.copy(os.path.join(MODULE_SRC, 'ext_switch.h'), bad)
+    shutil.copy(os.path.join(MODULE_SRC, 'abi_mismatch.c'), os.path.join(bad, 'sched_rundelay.c'))
+    for d in (good, bad):
+        r = subprocess.run(['make', '-C', SRCTREE, 'M=' + d],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
+    yield good, bad
+    shutil.rmtree(top)
+
+def output(args):
+    out, err = [], []
+    for std, line in PerfProf(args).run(3, False):
+        (out if std == PerfProf.STDOUT else err).append(line)
+    return ''.join(out), ''.join(err)
+
+def test_module_list(modules, monkeypatch):
+    good, bad = modules
+    out, err = output(['list', 'bpf'])
+    assert 'bpf:ext_switch' not in out
+
+    monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', good + ':' + bad)
+    out, err = output(['list', 'bpf'])
+    found = out.split()
+    assert 'bpf:ext_switch' in found
+    # The built-in one keeps its name, the module's is refused.
+    assert found.count('bpf:sched_rundelay') == 1
+    assert 'already registered by perf-prof' in err
+    assert 'bpf:ext_abi_mismatch' not in found
+    assert 'is built for BPF event ABI' in err
+
+def test_module_help(modules, monkeypatch):
+    good, bad = modules
+    monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', good)
+    out, err = output(['trace', '-e', 'bpf:ext_switch', 'help'])
+    assert 'module: ' + os.path.join(good, 'ext_switch.event.so') in out
+    assert 'desc: Test module' in out
+    assert 'struct ext_switch_event' in out
+    assert 'field:char next_comm[16];' in out
+    assert not err, err
+
+def result_check_switch(std, line, runtime, memleak_check):
+    # sched_switch events are sampled for the task on the CPU, which may have
+    # exited by the time the sample is read: perf-prof then has no comm for its
+    # tid (-1) and prints "<...>". That is not an error, and sched:sched_switch
+    # shows it too.
+    if std == PerfProf.STDOUT and ' <...> 4294967295 ' in line:
+        return
+    result_check(std, line, runtime, memleak_check)
+
+def test_module_trace(modules, monkeypatch, runtime, memleak_check):
+    # The module's ops->print is used.
+    monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', modules[0])
+    printed = False
+    prof = PerfProf(['trace', '-e', 'bpf:ext_switch', '-C', '0', '-m', '64'])
+    for std, line in prof.run(runtime, memleak_check):
+        result_check_switch(std, line, runtime, memleak_check)
+        printed = printed or (std == PerfProf.STDOUT and ' ext_switch: ' in line)
+    if not memleak_check:
+        assert printed
+
+def test_module_filter(modules, monkeypatch, runtime, memleak_check):
+    monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', modules[0])
+    prof = PerfProf(['trace', '-e', 'bpf:ext_switch/next_pid>0&&next_comm[0]!=0/', '-C', '0', '-m', '64'])
+    for std, line in prof.run(runtime, memleak_check):
+        result_check_switch(std, line, runtime, memleak_check)
+
+def test_module_with_tracepoint(modules, monkeypatch, runtime, memleak_check):
+    monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', modules[0])
+    prof = PerfProf(['trace', '-e', 'bpf:ext_switch,sched:sched_switch', '-C', '0', '-m', '64', '--order'])
+    for std, line in prof.run(runtime, memleak_check):
+        result_check_switch(std, line, runtime, memleak_check)
+
+def test_module_install(modules, monkeypatch):
+    # 'make M=dir install' puts the module where perf-prof loads it from, under
+    # the root given by DESTDIR.
+    good, bad = modules
+    top = tempfile.mkdtemp(prefix='perf_prof_bpf_event_')
+    try:
+        r = subprocess.run(['make', '-C', SRCTREE, 'M=' + good, 'install', 'DESTDIR=' + top],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
+        so = os.path.join(top, 'usr/lib64/perf-prof/bpf-events/ext_switch.event.so')
+        assert os.path.isfile(so)
+        assert os.stat(so).st_mode & 0o777 == 0o755
+        monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', os.path.dirname(so))
+        out, err = output(['list', 'bpf'])
+        assert 'bpf:ext_switch' in out.split()
+    finally:
+        shutil.rmtree(top)
+
+def test_module_untrusted(modules, monkeypatch):
+    # A module others can write to is not loaded.
+    d = tempfile.mkdtemp(prefix='perf_prof_bpf_event_')
+    try:
+        so = os.path.join(d, 'ext_switch.event.so')
+        shutil.copy(os.path.join(modules[0], 'ext_switch.event.so'), so)
+        os.chmod(d, 0o755)
+        os.chmod(so, 0o757)
+        monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', d)
+        out, err = output(['list', 'bpf'])
+        assert 'bpf:ext_switch' not in out.split()
+        assert 'writable by others, not loaded' in err
+    finally:
+        shutil.rmtree(d)
+
+def group_has_others(gid):
+    """Does the group have a user besides this one?"""
+    me = os.geteuid()
+    try:
+        names = grp.getgrgid(gid).gr_mem
+    except KeyError:
+        names = []
+    return any(p.pw_uid not in (0, me) and (p.pw_gid == gid or p.pw_name in names)
+               for p in pwd.getpwall())
+
+def test_module_group_writable(modules, monkeypatch):
+    # A module of one's own built with a umask of 002 is group writable. That
+    # is fine when the group is a private one, and refused when it has other
+    # users (who could replace it).
+    d = tempfile.mkdtemp(prefix='perf_prof_bpf_event_')
+    try:
+        so = os.path.join(d, 'ext_switch.event.so')
+        shutil.copy(os.path.join(modules[0], 'ext_switch.event.so'), so)
+        os.chmod(d, 0o775)
+        os.chmod(so, 0o775)
+        monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', d)
+        out, err = output(['list', 'bpf'])
+        if group_has_others(os.stat(so).st_gid):
+            assert 'bpf:ext_switch' not in out.split()
+            assert 'has other users, not loaded' in err
+        else:
+            assert 'bpf:ext_switch' in out.split()
+            assert not err, err
+    finally:
+        shutil.rmtree(d)
+
+def test_module_missing_dir(monkeypatch):
+    monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', '/nonexistent/perf-prof-bpf-events')
+    expect_error(['list', 'bpf'], 'cannot read /nonexistent/perf-prof-bpf-events')
