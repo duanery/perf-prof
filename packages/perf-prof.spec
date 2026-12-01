@@ -10,6 +10,7 @@
 %define TRACEEVENT_DIR %{LIB_DIR}/traceevent
 %define PLUGINS_DIR %{TRACEEVENT_DIR}/plugins
 %define TOOLS_DIR /usr/share/%{name}/tools
+%define DEVEL_DIR %{LIB_DIR}/build
 %define has_btf %(test -f /sys/kernel/btf/vmlinux && echo 1 || echo 0)
 %define has_tcmalloc %(test -f /usr/include/gperftools/tcmalloc.h && echo 1 || echo 0)
 
@@ -79,6 +80,24 @@ Patch0: glibc_2.17.patch
 %description
 Kernel profiler based on perf_event and ebpf
 
+%if %{has_btf}
+%package devel
+Summary:        Build tree of the external BPF event modules of perf-prof
+Requires:       %{name} = %{version}-%{release}
+Requires:       make, gcc, clang, llvm, bpftool, kernel-headers
+
+%description devel
+What building a BPF event module (bpf:xxx, loaded by perf-prof from
+%{LIB_DIR}/bpf-events and $PERF_PROF_BPF_EVENT_PATH) takes, without the source of
+perf-prof, as kernel-devel is for the modules of the kernel:
+
+    make -C %{DEVEL_DIR} M=$PWD          # $PWD/xxx.bpf.c -> $PWD/xxx.event.so
+    make -C %{DEVEL_DIR} M=$PWD install  # and into %{LIB_DIR}/bpf-events
+
+See the example in %{_docdir}/%{name}-devel/examples. Install it at the version
+of perf-prof: a module built for another BPF event ABI is refused.
+%endif
+
 %prep
 # GitHub strips 'v' prefix from directory name: v1.6.0 -> perf-prof-1.6.0
 %setup -q -n %{name}-%{version}
@@ -110,6 +129,19 @@ install -m 0755 -o root -g root trace2heatmap.pl %{buildroot}/usr/bin/
 install -m 0755 -o root -g root lib/traceevent/plugins/*.so %{buildroot}%{PLUGINS_DIR}
 cp packages/%{name} %{buildroot}/etc/bash_completion.d/
 cp 'docs/perf-prof User Guide.pdf' %{buildroot}/usr/share/doc/%{name}
+
+%if %{has_btf}
+# The build tree of the BPF event modules: the rules (the Makefile of this
+# tree), the headers of libbpf and of perf-prof a module may use.
+%if %{standalone}
+make PYTHON=%{_builddir}/python/bin/python3 PYTHON_HOME=%{PYTHON_DIR} devel-install DESTDIR=%{buildroot} DEVEL_DIR=%{DEVEL_DIR}
+%else
+make devel-install DESTDIR=%{buildroot} DEVEL_DIR=%{DEVEL_DIR}
+%endif
+mkdir -p %{buildroot}%{_docdir}/%{name}-devel/examples
+cp tests/bpf-event/ext_switch.bpf.c tests/bpf-event/ext_switch.c tests/bpf-event/ext_switch.h \
+   %{buildroot}%{_docdir}/%{name}-devel/examples/
+%endif
 
 # Install the standalone analysis tools (see tools/). The release tarball only
 # contains git-tracked files, so install everything under tools/ except the
@@ -145,6 +177,12 @@ patchelf --set-rpath %{PYTHON_DIR}/lib %{buildroot}/usr/bin/%{name}
 %endif
 /etc/bash_completion.d/%{name}
 /usr/share/doc/%{name}
+
+%if %{has_btf}
+%files devel
+%{DEVEL_DIR}
+%{_docdir}/%{name}-devel
+%endif
 
 
 %changelog

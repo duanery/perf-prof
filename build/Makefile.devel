@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: GPL-2.0
+###
+# Install what building a BPF event module needs, so that it can be built on a
+# machine without the source of perf-prof, as the build tree of the kernel
+# (/lib/modules/$(uname -r)/build) is for the modules of the kernel:
+#
+#     make devel-install DESTDIR=root [DEVEL_DIR=/usr/lib64/perf-prof/build]
+#
+# to be run from the top Makefile after perf-prof is built (it takes the
+# generated lib/bpf/bpf_helper_defs.h and build/fixdep of that build). Then,
+# anywhere:
+#
+#     make -C /usr/lib64/perf-prof/build M=dir [VMLINUX_BTF=file]
+#
+# which is "make M=dir" of the source tree (build/Makefile.bpf-event), on the
+# same layout of files, with the same Makefile: the top Makefile of this tree,
+# whose rules for a module read nothing of the configuration of perf-prof.
+#
+# Only the files a module may use are installed, by name, and not a directory
+# of them: the public headers of libbpf and the generated bpf_helper_defs.h,
+# src/bpf_event.h with the headers and the template of src/bpf-skel, and the
+# make rules. The kernel UAPI headers a module includes come from the
+# kernel-headers package of the system.
+#
+
+PHONY := devel-install
+devel-install:
+
+ifeq ($(V),1)
+  Q =
+else
+  Q=@
+endif
+
+-include $(OUTPUT).config-detected
+ifneq ($(CONFIG_LIBBPF),y)
+  $(error perf-prof is built without BPF (no kernel BTF, or not built yet): no BPF event module can be built)
+endif
+
+DEVEL_DIR ?= /usr/lib64/perf-prof/build
+dest := $(DESTDIR)$(DEVEL_DIR)
+
+# The rules of the build, as the top Makefile includes them.
+rules := Makefile scripts/Makefile.include scripts/Makefile.arch \
+         build/Makefile.include build/Build.include build/Makefile.bpf-event \
+         build/fixdep
+
+# The headers of perf-prof a module may use: the registration interface, the
+# conventions of a BPF program (src/bpf-skel/*.bpf.h, with perf_output.bpf.h
+# and expr_filter.bpf.h included by the sources), and the template.
+perf-prof-hdrs := src/bpf_event.h src/bpf-skel/bpf_event.tmpl.c \
+                  src/bpf-skel/bpf_event.bpf.h src/bpf-skel/perf_output.bpf.h \
+                  src/bpf-skel/expr_filter.bpf.h
+
+# The public headers of libbpf, as its own install does (lib/bpf/Makefile,
+# SRC_HDRS), except skel_internal.h, which a module must not include, and the
+# generated bpf_helper_defs.h, which is not there before the build.
+libbpf-hdrs := $(addprefix lib/bpf/,$(filter-out skel_internal.h, \
+                 bpf.h libbpf.h btf.h libbpf_common.h libbpf_legacy.h \
+                 bpf_helpers.h bpf_tracing.h bpf_endian.h bpf_core_read.h \
+                 libbpf_version.h usdt.bpf.h))
+libbpf-gen  := lib/bpf/bpf_helper_defs.h
+
+files := $(rules) $(perf-prof-hdrs) $(libbpf-hdrs) $(libbpf-gen)
+
+devel-install: $(addprefix $(srctree)/,$(libbpf-gen) build/fixdep)
+	@echo '  INSTALL $(dest)'
+	$(Q)rm -rf $(dest) && mkdir -p $(dest)
+	$(Q)cd $(srctree) && cp --parents -t $(dest) $(files)
+
+PHONY += FORCE
+.PHONY: $(PHONY)

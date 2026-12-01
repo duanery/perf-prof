@@ -30,18 +30,27 @@ include $(srctree)/scripts/Makefile.arch
 # External modules: make M=dir [install|clean] builds the modules of a
 # directory outside the tree, as the kernel does for its modules. The
 # configuration of perf-prof is not read: a module needs none of it. The
-# targets are those of build/Makefile.bpf-event.
+# targets are those of build/Makefile.bpf-event, and the file is the same in
+# the source tree and in the build tree of perf-prof-devel.
 #
 #     make M=dir              dir/xxx.bpf.c -> dir/xxx.event.so (bpf:xxx)
 #     make M=dir install      to $(DESTDIR)$(BPF_EVENT_DIR), where perf-prof
 #                             loads them from
 #     make M=dir clean        the build in dir, and its *.event.so in
 #                             $(DESTDIR)$(BPF_EVENT_DIR)
+#
+# fixdep is built only in the source tree. The one of perf-prof-devel is a
+# binary installed by the package, and its directory is not writable.
 ifneq ($(M),)
 ext-module := $(srctree)/build/Makefile.bpf-event
+ext-deps   := $(if $(wildcard $(srctree)/build/fixdep.c),fixdep)
 
-all install clean: fixdep
+all install clean: $(ext-deps)
 	+$(Q)$(MAKE) -f $(ext-module) $@
+
+else ifeq ($(wildcard $(srctree)/Makefile.config),)
+
+$(error $(srctree) is the build tree of perf-prof-devel: make M=dir [install|clean])
 
 else
 
@@ -99,5 +108,13 @@ __build: fixdep
 clean: fixdep-clean
 	+$(bin)
 	$(Q)rm -f $(OUTPUT)FEATURE-DUMP $(OUTPUT).config-detected
+
+# Install the files that building a BPF event module needs, so that it can be
+# built on a machine without the source of perf-prof (perf-prof-devel):
+#     make devel-install DESTDIR=root [DEVEL_DIR=/usr/lib64/perf-prof/build]
+#     make -C $(DEVEL_DIR) M=dir
+.PHONY: devel-install
+devel-install: fixdep
+	+$(Q)$(MAKE) -f $(srctree)/build/Makefile.devel $@
 
 endif # !M
