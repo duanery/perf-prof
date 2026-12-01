@@ -687,7 +687,8 @@ struct env *clone_env(struct env *p)
     CLONE (query);
 
     if (p->workload.pid && !e->pids) {
-        asprintf(&e->pids, "%d", p->workload.pid);
+        if (asprintf(&e->pids, "%d", p->workload.pid) < 0)
+            goto failed;
     }
 
     return e;
@@ -1397,7 +1398,9 @@ static void handle_signal(int fd, unsigned int revents, void *ptr)
             {
                 char buff[8192];
                 MallocExtension_GetStats(buff, sizeof(buff));
-                write(STDOUT_FILENO, buff, strlen(buff));
+                if (write(STDOUT_FILENO, buff, strlen(buff)) < 0) {
+                    /* Best-effort: the stats are only printed at exit. */
+                }
             }
         #endif
         #ifdef HAVE_RPMALLOC
