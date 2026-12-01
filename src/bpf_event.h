@@ -82,20 +82,29 @@ struct bpf_event_ops {
     void (*print)(const void *data, int size);
 };
 
-void bpf_event_register(const char *name, const struct bpf_event_skel *skel);
+/*
+ * The version of this registration interface: struct bpf_event_skel, struct
+ * bpf_event_ops, struct bpf_event_scope and the two functions below. A
+ * source compiled against one version passes it in through the macros, and
+ * is refused if perf-prof has another: bump it with any change to them that
+ * an already compiled source would not survive.
+ */
+#define BPF_EVENT_ABI 1
+
+void bpf_event_register(const char *name, const struct bpf_event_skel *skel, int abi);
 /*
  * The ops come from another .c, and constructors run in no particular order:
  * they are kept aside and bound by name the first time the registry is
  * queried, which is also when ops naming no source are reported.
  */
-void bpf_event_register_ops(const char *name, const struct bpf_event_ops *ops);
+void bpf_event_register_ops(const char *name, const struct bpf_event_ops *ops, int abi);
 
 #define BPF_EVENT_REGISTER(name, skel) \
     __ctor static void __PASTE(bpf_event_register_, name)(void) \
-    { bpf_event_register(__stringify(name), skel); }
+    { bpf_event_register(__stringify(name), skel, BPF_EVENT_ABI); }
 #define BPF_EVENT_OPS(name, ops) \
     __ctor static void __PASTE(bpf_event_ops_, name)(void) \
-    { bpf_event_register_ops(__stringify(name), ops); }
+    { bpf_event_register_ops(__stringify(name), ops, BPF_EVENT_ABI); }
 
 /* bpf_event_start() flags */
 #define BPF_EVENT_USERSPACE_OK  0x1     /* may start without the filter if it cannot go into the kernel */

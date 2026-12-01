@@ -77,10 +77,21 @@ struct bpf_event {
 static struct bpf_event_source *sources;
 static struct bpf_event_pending_ops *pending_ops;
 
-void bpf_event_register(const char *name, const struct bpf_event_skel *skel)
+static bool abi_ok(const char *name, int abi)
+{
+    if (abi == BPF_EVENT_ABI)
+        return true;
+    fprintf(stderr, "bpf:%s: built for BPF event ABI %d, perf-prof has %d, rebuild it\n",
+            name, abi, BPF_EVENT_ABI);
+    return false;
+}
+
+void bpf_event_register(const char *name, const struct bpf_event_skel *skel, int abi)
 {
     struct bpf_event_source *src, **p;
 
+    if (!abi_ok(name, abi))
+        return;
     src = calloc(1, sizeof(*src));
     if (!src)
         return;
@@ -93,10 +104,13 @@ void bpf_event_register(const char *name, const struct bpf_event_skel *skel)
     *p = src;
 }
 
-void bpf_event_register_ops(const char *name, const struct bpf_event_ops *ops)
+void bpf_event_register_ops(const char *name, const struct bpf_event_ops *ops, int abi)
 {
-    struct bpf_event_pending_ops *pend = malloc(sizeof(*pend));
+    struct bpf_event_pending_ops *pend;
 
+    if (!abi_ok(name, abi))
+        return;
+    pend = malloc(sizeof(*pend));
     if (!pend)
         return;
     pend->name = name;
