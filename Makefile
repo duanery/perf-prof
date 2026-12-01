@@ -39,6 +39,14 @@ INCLUDES = \
 
 EXTRA_CFLAGS := -O3 -g
 
+# The build is not LTO-compatible: src/sqlite/sqlite3.o is built with flags of
+# its own (src/sqlite/Build), so it is no LTO object while its callers are, and
+# the objects are combined with ld -r. An LTO link (rpmbuild adds -flto) then
+# reports the sqlite3_* functions as undefined. A plain make never sets these
+# flags, so this changes nothing for it.
+CFLAGS   := $(filter-out -flto% -ffat-lto-objects,$(CFLAGS))
+CXXFLAGS := $(filter-out -flto% -ffat-lto-objects,$(CXXFLAGS))
+
 # Append required CFLAGS
 override CFLAGS += $(EXTRA_WARNINGS) $(EXTRA_CFLAGS)
 override CFLAGS += -Werror -Wall -Wno-shadow
