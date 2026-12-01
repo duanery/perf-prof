@@ -19,10 +19,33 @@ endif
 
 MAKEFLAGS += --no-print-directory
 
-all: __build
 include $(srctree)/scripts/Makefile.include
 include $(srctree)/build/Makefile.include
 include $(srctree)/scripts/Makefile.arch
+
+# The included files declare targets of their own (fixdep), and make would
+# otherwise take the first of them as the goal.
+.DEFAULT_GOAL := all
+
+# External modules: make M=dir [install|clean] builds the modules of a
+# directory outside the tree, as the kernel does for its modules. The
+# configuration of perf-prof is not read: a module needs none of it. The
+# targets are those of build/Makefile.bpf-event.
+#
+#     make M=dir              dir/xxx.bpf.c -> dir/xxx.event.so (bpf:xxx)
+#     make M=dir install      to $(DESTDIR)$(BPF_EVENT_DIR), where perf-prof
+#                             loads them from
+#     make M=dir clean        the build in dir, and its *.event.so in
+#                             $(DESTDIR)$(BPF_EVENT_DIR)
+ifneq ($(M),)
+ext-module := $(srctree)/build/Makefile.bpf-event
+
+all install clean: fixdep
+	+$(Q)$(MAKE) -f $(ext-module) $@
+
+else
+
+all: __build
 
 INCLUDES = \
 -I$(srctree)/lib/perf/include \
@@ -76,3 +99,5 @@ __build: fixdep
 clean: fixdep-clean
 	+$(bin)
 	$(Q)rm -f $(OUTPUT)FEATURE-DUMP $(OUTPUT).config-detected
+
+endif # !M

@@ -4,9 +4,9 @@
 /*
  * BPF event sources: each src/bpf-skel/xxx.bpf.c listed as 'xxx.event.o' in
  * its Build file becomes the event `bpf:xxx', usable with -e like a
- * tracepoint. A source built outside, as a module xxx.event.so, is loaded
- * at run time and is no different. See src/bpf_event.c for the
- * conventions a source follows.
+ * tracepoint. A source built outside, as a module xxx.event.so by
+ * `make M=dir', is loaded at run time and is no different. See
+ * src/bpf_event.c for the conventions a source follows.
  *
  * This module knows the BPF side only: the registry, the event struct read
  * from BTF, and (per instance) the BPF object and its PERF_COUNT_SW_BPF_OUTPUT
@@ -17,6 +17,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <errno.h>
+
 /* The module wrappers below are for the sources outside the tree as well, which
  * include this header alone: it takes no header of perf-prof's include/.
  */

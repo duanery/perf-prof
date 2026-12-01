@@ -26,11 +26,11 @@
  * Everything here about a source is read from the opened skeleton, without
  * loading it, so list and help work unprivileged.
  *
- * A source can also be a module, an xxx.event.so built outside the tree from
- * the same bpf_event.tmpl.c, loaded with dlopen() the first time the registry
- * is queried. Its constructors register it just as above; libbpf and the two
- * register functions are exported to it by perf-prof (perf-prof.map,
- * lib/bpf/libbpf.map).
+ * A source can also be a module: `make M=dir' builds dir/xxx.bpf.c
+ * and the same bpf_event.tmpl.c into dir/xxx.event.so (build/Makefile.bpf-event),
+ * loaded with dlopen() the first time the registry is queried. Its
+ * constructors register it just as above; libbpf and the two register
+ * functions are exported to it by perf-prof (perf-prof.map, lib/bpf/libbpf.map).
  */
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: GPL-2.0
+###
+# Build the BPF event sources of a directory outside the tree into modules,
+# which perf-prof loads at run time (src/bpf_event.c):
+#
+#     make M=dir [VMLINUX_BTF=file]           dir/xxx.bpf.c -> dir/xxx.event.so
+#     make M=dir install [DESTDIR=root]       into $(BPF_EVENT_DIR)
+#     make M=dir clean                        what the build made, and the
+#                                             xxx.event.so install placed in
+#                                             $(DESTDIR)$(BPF_EVENT_DIR)
+#
+# Run from the top Makefile of perf-prof, which forwards to this file, or from
+# the build tree of perf-prof-devel, which is the same file on the same
+# layout. For every dir/xxx.bpf.c:
+#
+#     dir/xxx.bpf.c    the BPF program, following the conventions of the
+#                      sources of src/bpf-skel/ (see src/bpf_event.c)
+#     dir/xxx.h        optional, the types the skeleton names (as in the tree)
+#     dir/xxx.c        optional, its userspace part: BPF_EVENT_OPS(xxx, &ops)
+#     dir/vmlinux.h    the kernel types the program is compiled against. Kept
+#                      if given; otherwise dumped from VMLINUX_BTF, by default
+#                      the running kernel's
+#
+#  -> dir/xxx.event.so, the event bpf:xxx: bpf_event.tmpl.c compiled against
+#     the skeleton exactly as for xxx.event.o in the tree, linked with xxx.c.
+#     It links no libbpf: it binds to the one in perf-prof when loaded, and
+#     is refused by a perf-prof of another BPF_EVENT_ABI (src/bpf_event.h).
+#
+# A module takes no configuration of perf-prof: it is compiled with the flags
+# below alone, over the headers of this tree and those of the system. That
+# makes the build inside the source tree and the one from perf-prof-devel use
+# the same command lines.
+#
+
+PHONY := all install clean
+all:
+
+ifeq ($(V),1)
+  quiet =
+  Q =
+else
+  quiet=quiet_
+  Q=@
+endif
+
+build-dir := $(srctree)/build
+fixdep := $(build-dir)/fixdep
+
+include $(build-dir)/Build.include
+include $(srctree)/scripts/Makefile.include
+include $(srctree)/scripts/Makefile.arch
+
+ifeq ($(strip $(M)),)
+  $(error Usage: make M=<dir of the xxx.bpf.c> [install|clean])
+endif
+ifneq ($(MAKECMDGOALS),clean)
+  ifeq ($(wildcard $(srctree)/lib/bpf/bpf_helper_defs.h),)
+    $(error $(srctree) has no lib/bpf/bpf_helper_defs.h: build perf-prof with BPF there first)
+  endif
+endif
+override M := $(abspath $(M))
+ifeq ($(wildcard $(M)/.),)
+  $(error $(M): no such directory)
+endif
+skel-dir := $(srctree)/src/bpf-skel
+names    := $(patsubst $(M)/%.bpf.c,%,$(wildcard $(M)/*.bpf.c))
+ifneq ($(MAKECMDGOALS),clean)
+  ifeq ($(names),)
+    $(error $(M): no *.bpf.c)
+  endif
+endif
+ops      := $(filter $(patsubst $(M)/%.c,%,$(wildcard $(M)/*.c)),$(names))
+
+# The headers of the tree a module may use (<bpf/xxx.h> is lib/bpf/xxx.h, and
+# bpf_event.h with src/bpf-skel/ beside it), then those of the system: the
+# kernel UAPI headers of the kernel-headers package, as <linux/bpf.h> is
+# included by libbpf, and the standard C ones.
+MOD_INCLUDES := -I$(srctree)/lib -I$(srctree)/src -I$(srctree)
+
+override CFLAGS := -O2 -g -Wall -fPIC $(MOD_INCLUDES) $(CFLAGS)
+BPF_CFLAGS      := $(MOD_INCLUDES) -I$(skel-dir) -g -O2 -target bpf -D__TARGET_ARCH_$(SRCARCH)
+
+bpf-target   := $(names:%=$(M)/%.bpf.o)
+skel-target  := $(names:%=$(M)/%.skel.h)
+event-target := $(names:%=$(M)/%.event.o)
+ops-target   := $(ops:%=$(M)/%.o)
+so-target    := $(names:%=$(M)/%.event.so)
+
+# vmlinux.h is ours to regenerate and clean only when we dumped it (it has a .cmd).
+VMLINUX_BTF ?= /sys/kernel/btf/vmlinux
+ifeq ($(wildcard $(M)/vmlinux.h),)
+  vmlinux-target := $(M)/vmlinux.h
+else ifneq ($(wildcard $(M)/.vmlinux.h.cmd),)
+  vmlinux-target := $(M)/vmlinux.h
+endif
+
+# As cmd_bpf_o_c of Makefile.build, with src/bpf-skel/ for its *.bpf.h; the
+# program's own directory comes first for "vmlinux.h".
+quiet_cmd_bpf_o_c = BPF     $@
+      cmd_bpf_o_c = $(CLANG) -Wp,-MD,$(depfile) -Wp,-MT,$@ $(BPF_CFLAGS) \
+                    -c -o $@ $< && $(LLVM_STRIP) -g $@
+
+quiet_cmd_bpf_skel_h = GEN-SKL $@
+      cmd_bpf_skel_h = $(BPFTOOL) gen skeleton $< > $@
+
+quiet_cmd_vmlinux_h = VMLINUX $@
+      cmd_vmlinux_h = $(BPFTOOL) btf dump file $< format c > $@
+
+# As cmd_cc_o_event of Makefile.build. The headers by absolute path:
+# bpf_event.tmpl.c would find a same-named one of src/bpf-skel/ first.
+event-name = $(basename $(basetarget))
+# $(c_flags) of build/Build.include as far as the dependencies and CFLAGS: its
+# -D"BUILD_STR(s)=#s" is for the sources of the tree and no module uses it.
+module-c_flags = -Wp,-MD,$(depfile) -Wp,-MT,$@ $(CFLAGS)
+quiet_cmd_cc_o_event = CC      $@
+      cmd_cc_o_event = $(CC) $(module-c_flags) -DBPF_EVENT_NAME=$(event-name) -DBPF_EVENT_SKEL='"$<"' \
+                       $(if $(wildcard $(M)/$(event-name).h),-DBPF_EVENT_TYPES='"$(M)/$(event-name).h"') \
+                       -c -o $@ $(skel-dir)/bpf_event.tmpl.c
+
+quiet_cmd_cc_o_c = CC      $@
+      cmd_cc_o_c = $(CC) $(module-c_flags) -c -o $@ $<
+
+quiet_cmd_ld_so = LD-SO   $@
+      cmd_ld_so = $(CC) -shared -o $@ $(filter %.o,$^)
+
+ifneq ($(vmlinux-target),)
+$(vmlinux-target): $(VMLINUX_BTF) FORCE
+	$(call if_changed,vmlinux_h)
+endif
+
+$(bpf-target): $(M)/%.bpf.o: $(M)/%.bpf.c $(vmlinux-target) FORCE
+	$(call if_changed_dep,bpf_o_c)
+
+$(skel-target): $(M)/%.skel.h: $(M)/%.bpf.o FORCE
+	$(call if_changed,bpf_skel_h)
+
+$(event-target): $(M)/%.event.o: $(M)/%.skel.h $(skel-dir)/bpf_event.tmpl.c FORCE
+	$(call if_changed_dep,cc_o_event)
+
+# xxx.c includes the skeleton, which has no dependency edge to it until fixdep has run.
+$(ops-target): $(M)/%.o: $(M)/%.c FORCE | $(M)/%.skel.h
+	$(call if_changed_dep,cc_o_c)
+
+# The ops object only for the sources that have one: the stem is known on the second expansion.
+.SECONDEXPANSION:
+$(so-target): $(M)/%.event.so: $(M)/%.event.o $$(filter $(M)/$$*.o,$(ops-target)) FORCE
+	$(call if_changed,ld_so)
+
+all: $(so-target)
+	@:
+
+# Where perf-prof loads the modules from, after the directories of
+# $PERF_PROF_BPF_EVENT_PATH (BPF_EVENT_DIR, src/bpf_event.h).
+BPF_EVENT_DIR ?= /usr/lib64/perf-prof/bpf-events
+
+install: all
+	@echo '  INSTALL $(DESTDIR)$(BPF_EVENT_DIR)'
+	$(Q)install -d -m 0755 $(DESTDIR)$(BPF_EVENT_DIR)
+	$(Q)install -m 0755 $(sort $(so-target)) $(DESTDIR)$(BPF_EVENT_DIR)
+
+# install's copies of this M only. Other files in the directory stay.
+installed-so := $(addprefix $(DESTDIR)$(BPF_EVENT_DIR)/,$(notdir $(so-target)))
+
+clean:
+	$(Q)$(RM) $(bpf-target) $(skel-target) $(event-target) $(ops-target) $(so-target) \
+	          $(installed-so) \
+	          $(if $(wildcard $(M)/.vmlinux.h.cmd),$(M)/vmlinux.h) $(M)/.*.cmd $(M)/.*.d
+
+.PRECIOUS: $(bpf-target) $(skel-target) $(event-target) $(ops-target) $(vmlinux-target)
+
+PHONY += FORCE
+FORCE:
+
+targets   := $(wildcard $(vmlinux-target) $(bpf-target) $(skel-target) $(event-target) $(ops-target) $(so-target))
+cmd_files := $(wildcard $(foreach f,$(targets),$(dir $(f)).$(notdir $(f)).cmd))
+ifneq ($(cmd_files),)
+  include $(cmd_files)
+endif
+
+.PHONY: $(PHONY)
