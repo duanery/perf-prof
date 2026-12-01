@@ -354,6 +354,62 @@ def test_module_untrusted(modules, monkeypatch):
     finally:
         shutil.rmtree(d)
 
+def test_module_devel(monkeypatch):
+    # The build tree of perf-prof-devel builds a module without the source tree.
+    skip_if_installed()
+    top = tempfile.mkdtemp(prefix='perf_prof_bpf_event_')
+    try:
+        r = subprocess.run(['make', '-C', SRCTREE, 'devel-install', 'DESTDIR=' + top, 'DEVEL_DIR=/build'],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
+        build = top + '/build'
+        # Nothing in it names the source tree.
+        flags = open(build + '/Makefile').read()
+        assert SRCTREE not in flags
+        mod = os.path.join(top, 'mod')
+        os.mkdir(mod, 0o755)
+        for f in ('ext_switch.bpf.c', 'ext_switch.h', 'ext_switch.c'):
+            shutil.copy(os.path.join(MODULE_SRC, f), mod)
+        # Without M=, the tree has nothing to build: it says so.
+        r = subprocess.run(['make', '-C', build],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode != 0
+        assert 'make M=dir' in r.stdout
+        r = subprocess.run(['make', '-C', build, 'M=' + mod],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
+        assert SRCTREE not in r.stdout
+        # The headers come from the build tree of perf-prof-devel or from the
+        # system (/usr, and the BTF of the kernel under /sys): nothing is read
+        # from the source tree.
+        deps = set()
+        for f in os.listdir(mod):
+            if not f.endswith('.cmd'):
+                continue
+            with open(os.path.join(mod, f)) as cmd:
+                for line in cmd:
+                    for tok in line.split():
+                        if tok.startswith(SRCTREE):
+                            deps.add(tok.rstrip('\\'))
+        assert not deps, deps
+        monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', mod)
+        out, err = output(['trace', '-e', 'bpf:ext_switch', 'help'])
+        assert 'module: ' + os.path.join(mod, 'ext_switch.event.so') in out
+        assert not err, err
+        r = subprocess.run(['make', '-C', build, 'M=' + mod, 'install', 'DESTDIR=' + top],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
+        installed = os.path.join(top, 'usr/lib64/perf-prof/bpf-events/ext_switch.event.so')
+        assert os.path.isfile(installed)
+        # clean removes the build and the copy install placed under DESTDIR.
+        r = subprocess.run(['make', '-C', build, 'M=' + mod, 'clean', 'DESTDIR=' + top],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
+        assert not os.path.exists(os.path.join(mod, 'ext_switch.event.so'))
+        assert not os.path.exists(installed)
+    finally:
+        shutil.rmtree(top)
+
 def group_has_others(gid):
     """Does the group have a user besides this one?"""
     me = os.geteuid()
