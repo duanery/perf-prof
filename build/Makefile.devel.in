@@ -1,0 +1,15 @@
+
+# Build the BPF event modules of a directory against the perf-prof installed
+# with this tree (see build/Makefile.bpf-event for what it takes):
+#
+#     make -C <this directory> M=dir [VMLINUX_BTF=file]
+#     make -C <this directory> M=dir bpf-event-clean
+#
+# The module must be built for the perf-prof it is loaded by: a perf-prof of
+# another BPF_EVENT_ABI refuses it, and the package this tree comes from is
+# then to be installed at the version of perf-prof.
+export srctree := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+OUTPUT := $(srctree)/
+MAKEFLAGS += --no-print-directory
+.DEFAULT_GOAL := bpf-event
+include $(srctree)/build/Makefile.bpf-event

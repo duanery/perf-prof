@@ -74,6 +74,8 @@ class PerfProf(object):
             env = {"LD_PRELOAD" : TCMALLOC,
                    "HEAPCHECK"  : "draconian",
                    "PPROF_PATH" : PERF_PROF_PATH}
+            # perf-prof's own settings, such as PERF_PROF_BPF_EVENT_PATH.
+            env.update({k: v for k, v in os.environ.items() if k.startswith("PERF_PROF_")})
         if input:
             stdin = subprocess.PIPE
 

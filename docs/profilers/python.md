@@ -217,7 +217,7 @@ python profiler 支持三类事件源：
 
 #### BPF事件源（`bpf:name`）
 
-perf-prof 内置的 BPF 程序产生的事件（`perf-prof list bpf` 列出），用法与 tracepoint 相同。
+perf-prof 内置或模块中的 BPF 程序产生的事件（`perf-prof list bpf` 列出），用法与 tracepoint 相同。
 
 - **sample_type**: 与 Tracepoint 事件源相同。raw 是 BPF 程序输出的事件结构体本身，没有 trace_entry 头
 - **事件字段**: 来自事件结构体的 BTF，`perf-prof trace -e bpf:name help` 查看；类型映射见下文"BPF事件字段"

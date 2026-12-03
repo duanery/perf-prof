@@ -323,6 +323,11 @@ BPF 程序的上下文里补齐。BPF 程序挂在 hook 上，对所有任务、
 - 依赖：`src/bpf_event.c` `bpf_event_bind_outputs()`
 - 做法与后果：BPF 程序用当前 cpu 号作 map 的下标，v4.4–v4.6 没有这个 flag，下标越界返回 `-E2BIG`，事件静默丢失（这些版本被全局数据与 subprog 的 v5.2 门槛覆盖）。所以 map 要按 cpu 号写入，cpu 编号不连续时不能用数组下标；`perf_events` 没设 `max_entries` 时 libbpf 按 possible cpu 数补上。
 
+#### 内核 BTF 里不一定有 uapi bpf.h 的匿名枚举
+- 内核：取决于该内核 BTF 的内容（构建时由 pahole 从 DWARF 生成），不能按版本号判断；实测 5.4.0-26-generic 的 BTF 没有 `BPF_ANY`、`BPF_NOEXIST`、`BPF_F_CURRENT_CPU`
+- 依赖：`src/bpf-skel/bpf_event.bpf.h`；`src/bpf-skel/*.bpf.c` 与模块的 `bpf_map_update_elem()`、`perf_output()`
+- 做法与后果：`vmlinux.h` 从 BTF dump，缺这些枚举时源编译失败（未声明的标识符）。它们是 uapi 取值、不会变，`bpf_event.bpf.h` 用宏定义，`vmlinux.h` 里有枚举时宏覆盖它。
+
 #### 写进 PERF_EVENT_ARRAY 的 perf event 不能 inherit
 - 内核：`kernel/bpf/arraymap.c` `perf_event_fd_array_get_ptr()`；62544ce8e01c ("bpf: fix bpf_perf_event_read() helper"), in v4.4；f91840a32dee ("perf, bpf: Add BPF support to all perf_event types"), in v4.13 起由 `perf_event_read_local()` 返回 `-EOPNOTSUPP`
 - 依赖：`src/bpf_event.c` `bpf_event_evsel()`

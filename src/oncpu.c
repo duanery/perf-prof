@@ -362,7 +362,11 @@ static int oncpu_filter(struct prof_dev *dev)
         char *next_filter = cpu_filter(ctx->prio_map, "next_prio");
         char *filter;
 
-        asprintf(&filter, "(%s) || (%s)", prev_filter, next_filter);
+        if (asprintf(&filter, "(%s) || (%s)", prev_filter, next_filter) < 0) {
+            free(prev_filter);
+            free(next_filter);
+            return -ENOMEM;
+        }
         free(prev_filter);
         free(next_filter);
         if (env->verbose >= VERBOSE_NOTICE)
