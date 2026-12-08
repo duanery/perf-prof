@@ -65,7 +65,19 @@ make V=1
 
 # 清理构建产物
 make clean
+
+# 安装（与卸载），安装的内容与软件包一致
+make install [DESTDIR=root] [BINDIR=/usr/bin]
+make uninstall [DESTDIR=root] [BINDIR=/usr/bin]
 ```
+
+`make install` 安装二进制与 flamegraph.pl、trace2heatmap.pl，traceevent 插件，
+BPF 事件模块目录，`tools/` 下的工具，bash 补全和用户手册，与
+[packages/perf-prof.spec](packages/perf-prof.spec) 一致。插件
+（`/usr/lib64/perf-prof/traceevent/plugins`）与 BPF 事件模块
+（`/usr/lib64/perf-prof/bpf-events`）的目录是 perf-prof 加载它们的地方，固定不变，
+只有 `BINDIR` 可以改。`make uninstall` 删掉装进去的文件，但不含
+`make M=dir install` 装的 BPF 事件模块（它们由 `make M=dir clean` 删）。
 
 ### 交叉编译
 

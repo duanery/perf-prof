@@ -258,7 +258,9 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
     `/usr/lib64/perf-prof/bpf-events` `dlopen()`，构造函数照常注册，之后与内置源无区别；`help` 多一行 `module:`。
     模块绑定 perf-prof 导出的 libbpf 与两个注册函数（链接时的 version script：`perf-prof.map`、`lib/bpf/libbpf.map`），不自带。
     以后要导出给模块的函数加进 `perf-prof.map` 的新版本节点。没有源码时装 `perf-prof-devel`，
-    `make -C /usr/lib64/perf-prof/build M=$PWD`（`make devel-install` 生成，`build/Makefile.devel`；装的就是根目录的 `Makefile`）。设计见
+    `make -C /usr/lib64/perf-prof/build M=$PWD`（`make devel-install` 生成，`build/Makefile.devel`；装的就是根目录的 `Makefile`）。
+    源码树里 `make install`（`build/Makefile.install`，RPM 的 `%install` 也调它）建好模块加载用的
+    `/usr/lib64/perf-prof/bpf-events`，但 `make uninstall` 不删 `make M=dir install` 装进去的模块（由 `make M=dir clean` 删）。设计见
     [plans/2026-11-27-bpf-event-module-design.md](plans/2026-11-27-bpf-event-module-design.md)。
 - **注意事项**：
   - **模块的 ABI**：`BPF_EVENT_ABI` 覆盖 `struct bpf_event_skel` / `bpf_event_ops` / `bpf_event_scope` 与两个注册函数，

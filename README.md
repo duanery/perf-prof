@@ -57,7 +57,21 @@ make V=1
 
 # Clean build artifacts
 make clean
+
+# Install (and uninstall) what the package installs
+make install [DESTDIR=root] [BINDIR=/usr/bin]
+make uninstall [DESTDIR=root] [BINDIR=/usr/bin]
 ```
+
+`make install` puts the binary with flamegraph.pl and trace2heatmap.pl, the
+traceevent plugins, the directory of the BPF event modules, the tools of
+`tools/`, the bash completion and the user guide into place, as
+[packages/perf-prof.spec](packages/perf-prof.spec) does. The directories of
+the plugins (`/usr/lib64/perf-prof/traceevent/plugins`) and of the BPF event
+modules (`/usr/lib64/perf-prof/bpf-events`) are where perf-prof loads them
+from, so only `BINDIR` may be moved. `make uninstall` removes them, except
+the BPF event modules of `make M=dir install`, which `make M=dir clean`
+removes.
 
 ### Cross-Compilation
 
