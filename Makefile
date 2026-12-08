@@ -88,7 +88,7 @@ override CXXFLAGS += $(EXTRA_CFLAGS) $(INCLUDES)
 
 export srctree OUTPUT CFLAGS CXXFLAGS V EXTRA_CFLAGS SRCARCH INCLUDES EXTRA_WARNINGS
 
-ifeq ($(filter clean devel-uninstall,$(MAKECMDGOALS)),)
+ifeq ($(filter clean uninstall devel-uninstall,$(MAKECMDGOALS)),)
 include $(srctree)/Makefile.config
 endif
 
@@ -108,6 +108,17 @@ __build: fixdep
 clean: fixdep-clean
 	+$(bin)
 	$(Q)rm -f $(OUTPUT)FEATURE-DUMP $(OUTPUT).config-detected
+
+# Install perf-prof, as the package does (build/Makefile.install), and remove
+# it, with the same DESTDIR and BINDIR:
+#     make install [DESTDIR=root] [BINDIR=/usr/bin]
+#     make uninstall [DESTDIR=root] [BINDIR=/usr/bin]
+.PHONY: install uninstall
+install: __build
+	+$(Q)$(MAKE) -f $(srctree)/build/Makefile.install $@
+
+uninstall:
+	+$(Q)$(MAKE) -f $(srctree)/build/Makefile.install $@
 
 # Install the files that building a BPF event module needs, so that it can be
 # built on a machine without the source of perf-prof (perf-prof-devel):

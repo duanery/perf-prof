@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: GPL-2.0
+###
+# Install perf-prof, as the package does (packages/perf-prof.spec):
+#
+#     make install [DESTDIR=root] [BINDIR=/usr/bin]
+#
+# to be run from the top Makefile, which builds perf-prof first. It installs
+# the binary with flamegraph.pl and trace2heatmap.pl, the traceevent plugins,
+# the directory of the BPF event modules, the standalone tools (tools/), the
+# bash completion and the user guide.
+#
+# The directories of the plugins and of the BPF event modules are those
+# perf-prof loads them from (PLUGINS_DIR in src/tep.c, BPF_EVENT_DIR in
+# src/bpf_event.h), so they are fixed; only BINDIR may be moved.
+#
+#     make uninstall [DESTDIR=root] [BINDIR=/usr/bin]
+#
+# removes them, except the BPF event modules installed into their directory
+# by make M=dir install, which make M=dir clean removes. It needs no build of
+# perf-prof.
+#
+# The runtime of python-build-standalone (make PYTHON=...) is not installed:
+# the binary keeps the rpath of the build.
+#
+
+PHONY := install uninstall
+install:
+
+ifeq ($(V),1)
+  Q =
+else
+  Q=@
+endif
+
+BINDIR      ?= /usr/bin
+LIB_DIR     := /usr/lib64/perf-prof
+PLUGINS_DIR := $(LIB_DIR)/traceevent/plugins
+BPF_EVENT_DIR := $(LIB_DIR)/bpf-events
+TOOLS_DIR   := /usr/share/perf-prof/tools
+DOC_DIR     := /usr/share/doc/perf-prof
+COMPL_DIR   := /etc/bash_completion.d
+
+bins    := perf-prof flamegraph.pl trace2heatmap.pl
+plugins := $(notdir $(wildcard $(srctree)/lib/traceevent/plugins/*.so))
+doc     := perf-prof User Guide.pdf
+
+# The files of tools/, not of its subdirectories, except the design docs. In
+# the source tree, those tracked by git, not the local scripts; a release
+# tarball (the package) has only those, and no git.
+tools := $(shell cd $(srctree) && git ls-files tools 2>/dev/null)
+ifeq ($(tools),)
+  tools := $(shell cd $(srctree) && find tools -maxdepth 1 -type f)
+endif
+tools := $(foreach t,$(filter-out %.md,$(filter tools/%,$(tools))), \
+           $(if $(findstring /,$(t:tools/%=%)),,$(notdir $(t))))
+
+install:
+	@echo '  INSTALL $(DESTDIR)$(BINDIR)'
+	$(Q)install -d -m 0755 $(DESTDIR)$(BINDIR)
+	$(Q)install -m 0755 $(addprefix $(srctree)/,$(bins)) $(DESTDIR)$(BINDIR)
+	@echo '  INSTALL $(DESTDIR)$(LIB_DIR)'
+	$(Q)install -d -m 0755 $(DESTDIR)$(PLUGINS_DIR) $(DESTDIR)$(BPF_EVENT_DIR)
+	$(Q)install -m 0755 $(addprefix $(srctree)/lib/traceevent/plugins/,$(plugins)) $(DESTDIR)$(PLUGINS_DIR)
+	@echo '  INSTALL $(DESTDIR)$(TOOLS_DIR)'
+	$(Q)install -d -m 0755 $(DESTDIR)$(TOOLS_DIR)
+	$(Q)cp -p $(addprefix $(srctree)/tools/,$(tools)) $(DESTDIR)$(TOOLS_DIR)
+	@echo '  INSTALL $(DESTDIR)$(COMPL_DIR)/perf-prof'
+	$(Q)install -d -m 0755 $(DESTDIR)$(COMPL_DIR)
+	$(Q)install -m 0644 $(srctree)/packages/perf-prof $(DESTDIR)$(COMPL_DIR)
+	@echo '  INSTALL $(DESTDIR)$(DOC_DIR)'
+	$(Q)install -d -m 0755 $(DESTDIR)$(DOC_DIR)
+	$(Q)install -m 0644 '$(srctree)/docs/$(doc)' $(DESTDIR)$(DOC_DIR)
+
+uninstall:
+	@echo '  UNINSTALL $(DESTDIR)$(BINDIR)'
+	$(Q)rm -f $(addprefix $(DESTDIR)$(BINDIR)/,$(bins))
+	@echo '  UNINSTALL $(DESTDIR)$(LIB_DIR)'
+	$(Q)rm -rf $(DESTDIR)$(LIB_DIR)/traceevent
+	$(Q)if [ -d $(DESTDIR)$(BPF_EVENT_DIR) ]; then rmdir --ignore-fail-on-non-empty $(DESTDIR)$(BPF_EVENT_DIR); fi
+	$(Q)if [ -d $(DESTDIR)$(LIB_DIR) ]; then rmdir --ignore-fail-on-non-empty $(DESTDIR)$(LIB_DIR); fi
+	@echo '  UNINSTALL $(DESTDIR)$(TOOLS_DIR)'
+	$(Q)rm -rf $(DESTDIR)$(TOOLS_DIR)
+	$(Q)if [ -d $(DESTDIR)/usr/share/perf-prof ]; then rmdir --ignore-fail-on-non-empty $(DESTDIR)/usr/share/perf-prof; fi
+	@echo '  UNINSTALL $(DESTDIR)$(COMPL_DIR)/perf-prof'
+	$(Q)rm -f $(DESTDIR)$(COMPL_DIR)/perf-prof
+	@echo '  UNINSTALL $(DESTDIR)$(DOC_DIR)'
+	$(Q)rm -rf $(DESTDIR)$(DOC_DIR)
+
+.PHONY: $(PHONY)

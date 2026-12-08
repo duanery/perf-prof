@@ -120,15 +120,19 @@ strip -g %{name}
 
 %install
 rm -rf %{buildroot}
-mkdir -p %{buildroot}/usr/bin/ %{buildroot}%{PLUGINS_DIR} %{buildroot}/etc/bash_completion.d/ %{buildroot}/usr/share/doc/%{name}
-# BPF event modules (*.event.so, make M=dir install) are loaded from here.
-mkdir -p %{buildroot}%{LIB_DIR}/bpf-events
-install -m 0755 -o root -g root %{name} %{buildroot}/usr/bin/
-install -m 0755 -o root -g root flamegraph.pl %{buildroot}/usr/bin/
-install -m 0755 -o root -g root trace2heatmap.pl %{buildroot}/usr/bin/
-install -m 0755 -o root -g root lib/traceevent/plugins/*.so %{buildroot}%{PLUGINS_DIR}
-cp packages/%{name} %{buildroot}/etc/bash_completion.d/
-cp 'docs/perf-prof User Guide.pdf' %{buildroot}/usr/share/doc/%{name}
+# The binary with flamegraph.pl and trace2heatmap.pl, the traceevent plugins,
+# the directory the BPF event modules (*.event.so, make M=dir install) are
+# loaded from, the standalone tools (tools/), the bash completion and the user
+# guide (build/Makefile.install). The tools keep the executable bits from git:
+# analysis scripts are 0755 with a `#!/usr/bin/env -S perf-prof python ...`
+# shebang (exempted from brp-mangle-shebangs above), while modules loaded by
+# those scripts (e.g. func_latency.py, imported by func_latency.sh from the
+# same dir) are 0644.
+%if %{standalone}
+make PYTHON=%{_builddir}/python/bin/python3 PYTHON_HOME=%{PYTHON_DIR} install DESTDIR=%{buildroot}
+%else
+make install DESTDIR=%{buildroot}
+%endif
 
 %if %{has_btf}
 # The build tree of the BPF event modules: the rules (the Makefile of this
@@ -142,15 +146,6 @@ mkdir -p %{buildroot}%{_docdir}/%{name}-devel/examples
 cp tests/bpf-event/ext_switch.bpf.c tests/bpf-event/ext_switch.c tests/bpf-event/ext_switch.h \
    %{buildroot}%{_docdir}/%{name}-devel/examples/
 %endif
-
-# Install the standalone analysis tools (see tools/). The release tarball only
-# contains git-tracked files, so install everything under tools/ except the
-# design docs (*.md). Executable bits are preserved from git: analysis scripts
-# are 0755 with a `#!/usr/bin/env -S perf-prof python ...` shebang (exempted
-# from brp-mangle-shebangs above), while modules loaded by those scripts
-# (e.g. func_latency.py, imported by func_latency.sh from the same dir) are 0644.
-mkdir -p %{buildroot}%{TOOLS_DIR}
-find tools -maxdepth 1 -type f ! -name '*.md' -exec cp -a {} %{buildroot}%{TOOLS_DIR}/ \;
 
 %if %{standalone}
 # Install python-build-standalone runtime
