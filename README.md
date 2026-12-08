@@ -70,7 +70,7 @@ traceevent plugins, the directory of the BPF event modules, the tools of
 the plugins (`/usr/lib64/perf-prof/traceevent/plugins`) and of the BPF event
 modules (`/usr/lib64/perf-prof/bpf-events`) are where perf-prof loads them
 from, so only `BINDIR` may be moved. `make uninstall` removes them, except
-the BPF event modules of `make M=dir install`, which `make M=dir clean`
+the BPF event modules of `make M=dir install`, which `make M=dir uninstall`
 removes.
 
 ### Cross-Compilation

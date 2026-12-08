@@ -170,7 +170,7 @@ version script 决定导出哪些（不在任何版本节点 `global:` 里的符
 - `perf-prof list` 遍历注册表，模块里的源自动出现，格式不变（`bpf:name`）。
 - `-e bpf:xxx help` 多一行 `module: <path>`，标明来自哪个模块。
 
-### 3.8 构建外部模块：`make M=dir [install|clean]`
+### 3.8 构建外部模块：`make M=dir [install|uninstall|clean]`
 
 与内核的外部模块一样，顶层 Makefile 带 `M=` 时**默认目标就是外部模块**，不再是 perf-prof：
 
@@ -205,13 +205,17 @@ make M=dir clean [DESTDIR=]     清理编译产物，并删除 install 装进 $(
 - 依赖走 `if_changed(_dep)` 与 fixdep，重复执行无动作。
 - 为 vmf 编译：在 vmf 母机上直接 `make M=dir`；或在别处 `VMLINUX_BTF=<从 vmf 母机拷来的 btf>`，或直接放一份 vmf 的 `vmlinux.h`。
 
+> 实现与本稿的差异：本稿让 `make M=dir clean` 顺手删掉 `install` 装进 `$(DESTDIR)$(BPF_EVENT_DIR)` 的同名
+> `xxx.event.so`，因为当时没有别的目标能卸。后来补了 `make M=dir uninstall`（与顶层 `make install` /
+> `make uninstall` 对称，只删本目录装进去的 `.event.so`，不依赖编译），`clean` 就只管编译产物了。
+
 > 实现与初稿的差异：初稿是顶层的 `bpf-event` / `bpf-event-clean` 目标，复用 perf-prof 的 CFLAGS、INCLUDES 与
 > `.config-detected`，没有 install。review 后改为 kbuild 式的 `M=`，模块不再依赖 perf-prof 的配置。
 
 ### 3.9 没有源码时构建：`perf-prof-devel`
 
 目标与内核模块的 `/lib/modules/$(uname -r)/build` 一样：RPM 带上构建所需的文件，没有 perf-prof 源码也能
-`make -C /usr/lib64/perf-prof/build M=$PWD [install|clean]`。
+`make -C /usr/lib64/perf-prof/build M=$PWD [install|uninstall|clean]`。
 
 - **`make devel-install DESTDIR=root [DEVEL_DIR=...]`**（`build/Makefile.devel`，顶层 Makefile 转发，需要先编好带 BPF 的
   perf-prof）：按**源码树同样的相对路径**、按文件清单装进 `DEVEL_DIR`（默认 `/usr/lib64/perf-prof/build`）：
@@ -226,7 +230,7 @@ make M=dir clean [DESTDIR=]     清理编译产物，并删除 install 装进 $(
   内核 UAPI 头（`<linux/bpf.h>`、`<linux/types.h>`……）取系统的 kernel-headers（`Requires: kernel-headers`）。
 - **装的就是根目录的 `Makefile`**，不另外生成：带 `M=` 的那一支不读 perf-prof 的配置（3.8），所以树内的 `make M=dir`
   与树外的 `make -C DEVEL_DIR M=dir` 是同一个文件、同一套规则。devel 树里没有 `Makefile.config`，不带 `M=` 时报
-  `is the build tree of perf-prof-devel: make M=dir [install|clean]`。
+  `is the build tree of perf-prof-devel: make M=dir [install|uninstall|clean]`。
 - **最小集的验证**：装到临时目录（改为不可写），用它编 `tests/bpf-event` 的模块，收集 `.*.cmd` 里的全部依赖：
   都在 devel 树、`M` 或 `/usr/`、`/sys/kernel/btf` 之下，不含源码树路径；devel 树里 perf-prof 自己的头文件都出现在依赖里
   （libbpf 公开头作为整套 API 提供）。RPM 装出的（属 root 的）devel 树见 9.1。
@@ -307,7 +311,7 @@ fixture 把 `tests/bpf-event/` 拷到临时目录，用 `make M=` 编两个模�
 | `test_module_install` | `make M=dir install DESTDIR=tmp`：装到 `tmp/usr/lib64/perf-prof/bpf-events/`、`0755`，从那里能加载 |
 | `test_module_untrusted` | 其他人可写的模块不加载 |
 | `test_module_group_writable` | 组可写（umask 002 自己编的）：组里只有可信用户时加载，有别人时拒绝 |
-| `test_module_devel` | `make devel-install` 装出的构建树：不带 `M=` 报错提示；编模块的依赖不含源码树路径；模块能加载；`make M=dir install DESTDIR=tmp` 后 `make M=dir clean DESTDIR=tmp` 清掉编译产物与装进去的 `.event.so` |
+| `test_module_devel` | `make devel-install` 装出的构建树：不带 `M=` 报错提示；编模块的依赖不含源码树路径；模块能加载；`make M=dir install DESTDIR=tmp` 后 `make M=dir clean DESTDIR=tmp` 只清编译产物、`make M=dir uninstall DESTDIR=tmp` 删掉装进去的 `.event.so` |
 | `test_module_missing_dir` | 环境变量里的目录不存在时报错 |
 
 sched_switch 类的用例（trace / filter / with_tracepoint）放过 `<...> 4294967295` 行：采样时任务已退出、查不到 comm，

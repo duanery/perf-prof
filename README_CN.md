@@ -77,7 +77,7 @@ BPF 事件模块目录，`tools/` 下的工具，bash 补全和用户手册，�
 （`/usr/lib64/perf-prof/traceevent/plugins`）与 BPF 事件模块
 （`/usr/lib64/perf-prof/bpf-events`）的目录是 perf-prof 加载它们的地方，固定不变，
 只有 `BINDIR` 可以改。`make uninstall` 删掉装进去的文件，但不含
-`make M=dir install` 装的 BPF 事件模块（它们由 `make M=dir clean` 删）。
+`make M=dir install` 装的 BPF 事件模块（它们由 `make M=dir uninstall` 删）。
 
 ### 交叉编译
 

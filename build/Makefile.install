@@ -16,7 +16,7 @@
 #     make uninstall [DESTDIR=root] [BINDIR=/usr/bin]
 #
 # removes them, except the BPF event modules installed into their directory
-# by make M=dir install, which make M=dir clean removes. It needs no build of
+# by make M=dir install, which make M=dir uninstall removes. It needs no build of
 # perf-prof.
 #
 # The runtime of python-build-standalone (make PYTHON=...) is not installed:

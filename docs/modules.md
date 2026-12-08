@@ -253,14 +253,14 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
     用 `perf_output()` 输出整个结构体；`src/bpf-skel/Build` 加 `xxx.event.o`。skeleton 由模板生成，缺 `bpf_event_desc` 或 `perf_events` 编译失败。
     需要源自己的配置（跟踪进程、写 rodata）加 `ops->prepare`；结构体里有通用打印表达不了的内容（采样栈等）加 `ops->print`，`BPF_EVENT_OPS(xxx, &ops)` 注册。
     范例：`bpf_sched_rundelay.c`（单进程）、`bpf_kvm_exit.c`（prepare + print，与 `bpf:kvm_exit` 分析器共用）。
-  - **模块**：同样的源放在树外，`make M=dir`（`build/Makefile.bpf-event`）编成 `dir/xxx.event.so`，`make M=dir install` 装进默认目录，`make M=dir clean` 连同装进去的同名 `.event.so` 一起删；
+  - **模块**：同样的源放在树外，`make M=dir`（`build/Makefile.bpf-event`）编成 `dir/xxx.event.so`，`make M=dir install` 装进默认目录，`make M=dir uninstall` 把它删掉，`make M=dir clean` 只清编译产物；
     `xxx.c` 是可选的 ops，`vmlinux.h` 可换成目标内核的（如 vmf）。第一次查询注册表时从 `$PERF_PROF_BPF_EVENT_PATH` 与
     `/usr/lib64/perf-prof/bpf-events` `dlopen()`，构造函数照常注册，之后与内置源无区别；`help` 多一行 `module:`。
     模块绑定 perf-prof 导出的 libbpf 与两个注册函数（链接时的 version script：`perf-prof.map`、`lib/bpf/libbpf.map`），不自带。
     以后要导出给模块的函数加进 `perf-prof.map` 的新版本节点。没有源码时装 `perf-prof-devel`，
     `make -C /usr/lib64/perf-prof/build M=$PWD`（`make devel-install` 生成，`build/Makefile.devel`；装的就是根目录的 `Makefile`）。
     源码树里 `make install`（`build/Makefile.install`，RPM 的 `%install` 也调它）建好模块加载用的
-    `/usr/lib64/perf-prof/bpf-events`，但 `make uninstall` 不删 `make M=dir install` 装进去的模块（由 `make M=dir clean` 删）。设计见
+    `/usr/lib64/perf-prof/bpf-events`，但 `make uninstall` 不删 `make M=dir install` 装进去的模块（由 `make M=dir uninstall` 删）。设计见
     [plans/2026-11-27-bpf-event-module-design.md](plans/2026-11-27-bpf-event-module-design.md)。
 - **注意事项**：
   - **模块的 ABI**：`BPF_EVENT_ABI` 覆盖 `struct bpf_event_skel` / `bpf_event_ops` / `bpf_event_scope` 与两个注册函数，

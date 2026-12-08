@@ -5,9 +5,9 @@
 #
 #     make M=dir [VMLINUX_BTF=file]           dir/xxx.bpf.c -> dir/xxx.event.so
 #     make M=dir install [DESTDIR=root]       into $(BPF_EVENT_DIR)
-#     make M=dir clean                        what the build made, and the
-#                                             xxx.event.so install placed in
-#                                             $(DESTDIR)$(BPF_EVENT_DIR)
+#     make M=dir uninstall [DESTDIR=root]     the xxx.event.so install placed
+#                                             in $(DESTDIR)$(BPF_EVENT_DIR)
+#     make M=dir clean                        what the build made in dir
 #
 # Run from the top Makefile of perf-prof, which forwards to this file, or from
 # the build tree of perf-prof-devel, which is the same file on the same
@@ -32,7 +32,7 @@
 # the same command lines.
 #
 
-PHONY := all install clean
+PHONY := all install uninstall clean
 all:
 
 ifeq ($(V),1)
@@ -51,9 +51,11 @@ include $(srctree)/scripts/Makefile.include
 include $(srctree)/scripts/Makefile.arch
 
 ifeq ($(strip $(M)),)
-  $(error Usage: make M=<dir of the xxx.bpf.c> [install|clean])
+  $(error Usage: make M=<dir of the xxx.bpf.c> [install|uninstall|clean])
 endif
-ifneq ($(MAKECMDGOALS),clean)
+# clean and uninstall build nothing.
+no-build-goals := clean uninstall
+ifneq ($(filter-out $(no-build-goals),$(or $(MAKECMDGOALS),all)),)
   ifeq ($(wildcard $(srctree)/lib/bpf/bpf_helper_defs.h),)
     $(error $(srctree) has no lib/bpf/bpf_helper_defs.h: build perf-prof with BPF there first)
   endif
@@ -64,7 +66,7 @@ ifeq ($(wildcard $(M)/.),)
 endif
 skel-dir := $(srctree)/src/bpf-skel
 names    := $(patsubst $(M)/%.bpf.c,%,$(wildcard $(M)/*.bpf.c))
-ifneq ($(MAKECMDGOALS),clean)
+ifneq ($(filter-out $(no-build-goals),$(or $(MAKECMDGOALS),all)),)
   ifeq ($(names),)
     $(error $(M): no *.bpf.c)
   endif
@@ -161,9 +163,12 @@ install: all
 # install's copies of this M only. Other files in the directory stay.
 installed-so := $(addprefix $(DESTDIR)$(BPF_EVENT_DIR)/,$(notdir $(so-target)))
 
+uninstall:
+	@echo '  UNINSTALL $(DESTDIR)$(BPF_EVENT_DIR)'
+	$(Q)$(RM) $(installed-so)
+
 clean:
 	$(Q)$(RM) $(bpf-target) $(skel-target) $(event-target) $(ops-target) $(so-target) \
-	          $(installed-so) \
 	          $(if $(wildcard $(M)/.vmlinux.h.cmd),$(M)/vmlinux.h) $(M)/.*.cmd $(M)/.*.d
 
 .PRECIOUS: $(bpf-target) $(skel-target) $(event-target) $(ops-target) $(vmlinux-target)

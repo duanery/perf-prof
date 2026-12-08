@@ -336,6 +336,15 @@ def test_module_install(modules, monkeypatch):
         monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', os.path.dirname(so))
         out, err = output(['list', 'bpf'])
         assert 'bpf:ext_switch' in out.split()
+        # 'make M=dir uninstall' removes it, and only it.
+        other = os.path.join(os.path.dirname(so), 'other.event.so')
+        open(other, 'w').close()
+        r = subprocess.run(['make', '-C', SRCTREE, 'M=' + good, 'uninstall', 'DESTDIR=' + top],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
+        assert not os.path.exists(so)
+        assert os.path.exists(other)
+        assert os.path.isfile(os.path.join(good, 'ext_switch.event.so'))
     finally:
         shutil.rmtree(top)
 
@@ -401,12 +410,18 @@ def test_module_devel(monkeypatch):
         assert r.returncode == 0, r.stdout
         installed = os.path.join(top, 'usr/lib64/perf-prof/bpf-events/ext_switch.event.so')
         assert os.path.isfile(installed)
-        # clean removes the build and the copy install placed under DESTDIR.
+        # clean removes the build only, uninstall the copy install placed under
+        # DESTDIR, and neither needs the other.
         r = subprocess.run(['make', '-C', build, 'M=' + mod, 'clean', 'DESTDIR=' + top],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
         assert r.returncode == 0, r.stdout
         assert not os.path.exists(os.path.join(mod, 'ext_switch.event.so'))
+        assert os.path.isfile(installed)
+        r = subprocess.run(['make', '-C', build, 'M=' + mod, 'uninstall', 'DESTDIR=' + top],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        assert r.returncode == 0, r.stdout
         assert not os.path.exists(installed)
+        assert os.path.isdir(os.path.dirname(installed))
     finally:
         shutil.rmtree(top)
 

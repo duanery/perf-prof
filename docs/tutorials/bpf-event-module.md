@@ -222,7 +222,8 @@ make M=$HOME/wakeup                                 # M 是 .bpf.c 所在的目�
 - 目录里有多个 `*.bpf.c` 就一次编出多个 `.event.so`。
 - 重复执行没有改动就什么也不做；`V=1` 显示完整命令。
 - 安装：`make M=$HOME/wakeup install`，装进 `/usr/lib64/perf-prof/bpf-events`（第 6 节），`DESTDIR=` 可加前缀。
-- 清理：`make M=$HOME/wakeup clean`。删掉目录里的编译产物（自动生成的 `vmlinux.h` 也删，自己放的不删），并删掉 `install` 装进 `$(DESTDIR)$(BPF_EVENT_DIR)` 的同名 `xxx.event.so`。该目录里其它文件不动。装过系统目录时要和 `install` 一样用 root。
+- 卸载：`make M=$HOME/wakeup uninstall`，删掉 `install` 装进 `$(DESTDIR)$(BPF_EVENT_DIR)` 的同名 `xxx.event.so`，目录里其它文件不动；反向操作，不依赖编译。装过系统目录时要和 `install` 一样用 root。
+- 清理：`make M=$HOME/wakeup clean`，删掉目录里的编译产物（自动生成的 `vmlinux.h` 也删，自己放的不删），已安装的 `.event.so` 不动。
 - 带 `M=` 时只编模块，不读 perf-prof 的配置（`Makefile.config`）；编译参数只有头文件目录（树内的 `lib/`、`src/`）与 `-O2 -g -Wall -fPIC`，
   其余头文件（`<linux/bpf.h>` 等）取系统的 kernel-headers。所以在源码树里编与用 perf-prof-devel 编，命令行完全一样。
 
@@ -234,7 +235,8 @@ make M=$HOME/wakeup                                 # M 是 .bpf.c 所在的目�
 ```bash
 make -C /usr/lib64/perf-prof/build M=$HOME/wakeup           # M 要写绝对路径，与 kbuild 一致
 make -C /usr/lib64/perf-prof/build M=$HOME/wakeup install   # 装进 /usr/lib64/perf-prof/bpf-events
-make -C /usr/lib64/perf-prof/build M=$HOME/wakeup clean
+make -C /usr/lib64/perf-prof/build M=$HOME/wakeup uninstall # 删掉装进去的模块
+make -C /usr/lib64/perf-prof/build M=$HOME/wakeup clean     # 清理编译产物
 ```
 
 这个目录里的 `Makefile` 就是源码树根目录的 `Makefile`，只能带 `M=` 用；另有 libbpf 的公开头文件、`bpf_event.h`、
@@ -377,7 +379,8 @@ libuv-worker | 1022
 make M=$PWD                                            # 有源码树；产出 $PWD/*.event.so
 make -C /usr/lib64/perf-prof/build M=$PWD              # 装了 perf-prof-devel
 make M=$PWD install                                    # 装进 /usr/lib64/perf-prof/bpf-events
-make M=$PWD clean                                      # 清理编译产物和已安装的同名 .event.so
+make M=$PWD uninstall                                  # 删掉装进 bpf-events 的同名 .event.so
+make M=$PWD clean                                      # 清理编译产物
 export PERF_PROF_BPF_EVENT_PATH=$PWD                   # 调试时加载
 perf-prof list bpf; perf-prof trace -e bpf:xxx help    # 确认加载
 sudo -E perf-prof trace -e 'bpf:xxx/EXPR/' -C 0-3      # 使用
