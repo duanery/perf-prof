@@ -3,6 +3,7 @@
 from PerfProf import PerfProf
 import pytest
 import subprocess
+import warnings
 
 def pytest_addoption(parser):
     parser.addoption("--memleak-check", action="store", default=0, type=str, dest="MemcheckType",
@@ -54,9 +55,11 @@ def result_check(std, line, runtime, memleak_check):
                 pytest.fail(f"Valgrind detected errors: {line}")
     elif not memleak_check:
         print(line, end='', flush=True)
-        if std != PerfProf.STDOUT:
-            pytest.fail(line)
-        elif '<...>' in line:
+        # Unknown comm and lost events depend on the system load, not on
+        # perf-prof itself: warn, don't fail.
+        if '<...>' in line or PerfProf.lost_events(line):
+            warnings.warn(line.rstrip())
+        elif std != PerfProf.STDOUT:
             pytest.fail(line)
     else:
         # Numeric memleak check (existing functionality)

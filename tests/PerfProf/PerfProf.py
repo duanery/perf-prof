@@ -198,11 +198,9 @@ class PerfProf(object):
     @staticmethod
     def lost_events(line):
         # 2022-11-23 21:25:54.792888 trace: lost 6 events on CPU #24
-        record = line.split()
-        if len(record) >= 5 and record[3] == 'lost' and record[5] == 'events':
-            return True
-        else:
-            return False
+        # trace: lost 6 events (total)
+        # sched:sched_switch lost 6 events
+        return re.search(r'\blost \d+ events\b', line) is not None
 
     @staticmethod
     def memleak(line, bytes):
