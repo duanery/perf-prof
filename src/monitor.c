@@ -1123,9 +1123,10 @@ static void print_dev(struct prof_dev *dev, int indent)
         dev_printf("wakeup_watermark: %lu\n", dev->order.wakeup_watermark);
         dev_printf("order: unordered %lu fixed %lu\n", dev->order.nr_unordered_events,
                     dev->order.nr_fixed_events);
-        dev_printf("order: lost %lu maybe %lu pause %lu pause_time %lu\n",
+        dev_printf("order: lost %lu maybe %lu pause %lu pause_time %lu open %lu\n",
                     dev->order.nr_lost, dev->order.nr_maybe_lost,
-                    dev->order.nr_maybe_lost_pause, dev->order.maybe_lost_pause_time);
+                    dev->order.nr_maybe_lost_pause, dev->order.maybe_lost_pause_time,
+                    dev->order.nr_lost_open);
         if (dev->order.nr_streams)
             dev_printf("order: stream pause %lu pause_time %lu\n",
                     dev->order.nr_stream_pause, dev->order.stream_pause_time);
@@ -1829,7 +1830,8 @@ static inline void print_lost_events(struct prof_dev *dev)
 void print_lost_fn(struct prof_dev *dev, union perf_event *event, int cpu, int tid)
 {
     struct env *env = dev->env;
-    if (env->exit_n) return;
+    // An open lost range, or closed without a lost. See LOST_END_OPEN.
+    if (env->exit_n || !event->lost.lost) return;
     if (unlikely(env->verbose >= VERBOSE_NOTICE)) {
         print_time(stderr);
         fprintf(stderr, "%s: lost %llu events on %s #%d\n", dev->prof->name, event->lost.lost,

@@ -2882,6 +2882,9 @@ static void python_lost(struct prof_dev *dev, union perf_event *event,
                         int cpu, int tid, u64 lost_start, u64 lost_end)
 {
     struct python_ctx *ctx = dev->private;
+    // An open lost range, called when closed with a lost. See LOST_END_OPEN.
+    if (!event->lost.lost)
+        return;
     print_lost_fn(dev, event, cpu, tid);
     python_call_lost(ctx, lost_start, lost_end);
 }

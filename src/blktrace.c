@@ -45,6 +45,7 @@ struct block_iostat {
 
 struct block_lost_node {
     struct list_head lost_link;
+    int cpu, tid;
     bool reclaim;
     u64 start_time;
     u64 end_time;
@@ -380,11 +381,31 @@ static void blktrace_lost(struct prof_dev *dev, union perf_event *event, int cpu
 
     print_lost_fn(dev, event, cpu, tid);
 
+    // Close the open lost range of the ring buffer, see LOST_END_OPEN.
+    if (lost_end != LOST_END_OPEN) {
+        list_for_each_entry(pos, &ctx->lost_list, lost_link) {
+            if (pos->end_time == LOST_END_OPEN && pos->cpu == cpu && pos->tid == tid &&
+                pos->start_time == lost_start) {
+                pos->end_time = lost_end;
+                // No lost, and no event dropped yet.
+                if (!event->lost.lost && !pos->reclaim) {
+                    list_del(&pos->lost_link);
+                    free(pos);
+                }
+                return;
+            }
+        }
+        if (!event->lost.lost)
+            return;
+    }
+
     // Order is enabled by default.
     // When order is enabled, event loss will be sensed in advance, but it
     // needs to be processed later.
     lost = malloc(sizeof(*lost));
     if (lost) {
+        lost->cpu = cpu;
+        lost->tid = tid;
         lost->reclaim = false;
         lost->start_time = lost_start;
         lost->end_time = lost_end;

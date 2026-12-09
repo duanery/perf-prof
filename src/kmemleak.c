@@ -318,13 +318,7 @@ static inline void lost_reclaim(struct prof_dev *dev)
         };
         if (!RB_EMPTY_ROOT(&ctx->alloc))
             dev->lost_print_time = 0; // force print lost now
-        {
-            int lost_cpu, lost_tid;
-
-            lost_cpu = lost->cpu;
-            lost_tid = lost->tid;
-            print_lost_fn(dev, (union perf_event *)&lost_event, lost_cpu, lost_tid);
-        }
+        print_lost_fn(dev, (union perf_event *)&lost_event, lost->cpu, lost->tid);
     }
 
     if (!RB_EMPTY_ROOT(&ctx->alloc)) {
@@ -340,6 +334,29 @@ static void kmemleak_lost(struct prof_dev *dev, union perf_event *event, int cpu
     struct kmemleak_ctx *ctx = dev->private;
     struct kmemleak_lost_node *pos;
     struct kmemleak_lost_node *lost;
+
+    // Close the open lost range of the ring buffer, see LOST_END_OPEN.
+    if (lost_end != LOST_END_OPEN) {
+        list_for_each_entry(pos, &ctx->lost_list, lost_link) {
+            if (pos->end_time == LOST_END_OPEN && pos->cpu == cpu && pos->tid == tid &&
+                pos->start_time == lost_start) {
+                pos->end_time = lost_end;
+                pos->lost_id = event->lost.id;
+                pos->lost = event->lost.lost;
+                // Reclaimed when the range was open, print the lost now.
+                if (pos->reclaim)
+                    print_lost_fn(dev, event, cpu, tid);
+                // No lost, and no event dropped yet.
+                if (!event->lost.lost && !pos->reclaim) {
+                    list_del(&pos->lost_link);
+                    free(pos);
+                }
+                return;
+            }
+        }
+        if (!event->lost.lost)
+            return;
+    }
 
     // When order is enabled, event loss will be sensed in advance, but it
     // needs to be processed later.

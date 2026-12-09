@@ -975,6 +975,9 @@ static void multi_trace_print_lost(struct prof_dev *dev, union perf_event *event
         lost = list_first_entry(&state->lost, struct lost_node, lost_link);
     else
         lost = list_first_entry(&ctx->timeline_lost_list, struct lost_node, lost_link);
+    // An open lost range, printed when closed with a lost.
+    if (!lost->lost)
+        return;
 
     env = dev->env;
     if (unlikely(env->verbose >= VERBOSE_NOTICE)) {
@@ -1022,6 +1025,32 @@ static void multi_trace_lost(struct prof_dev *dev, union perf_event *event, int 
         if (ctx->need_timeline)
             timeline_free_unneeded(dev);
         return;
+    }
+
+    // Close the open lost range of the ring buffer, see LOST_END_OPEN.
+    if (lost_end != LOST_END_OPEN) {
+        struct list_head *head = ctx->lost_affect == LOST_AFFECT_INS_EVENT ?
+                                 &state->lost : &ctx->timeline_lost_list;
+
+        list_for_each_entry(pos, head, lost_link) {
+            if (pos->end_time == LOST_END_OPEN && pos->binding == binding &&
+                pos->start_time == lost_start) {
+                pos->end_time = lost_end;
+                pos->lost_id = event->lost.id;
+                pos->lost = event->lost.lost;
+                // Reclaimed when the range was open, print the lost now.
+                if (pos->reclaim)
+                    multi_trace_print_lost(dev, event, cpu, tid);
+                // No lost, and no event dropped yet.
+                if (!event->lost.lost && !pos->reclaim) {
+                    list_del(&pos->lost_link);
+                    free(pos);
+                }
+                return;
+            }
+        }
+        if (!event->lost.lost)
+            return;
     }
 
     // When order is enabled, event loss will be sensed in advance, but it needs to

@@ -408,6 +408,10 @@ static void oncpu_lost(struct prof_dev *dev, union perf_event *event, int cpu, i
     struct oncpu_ctx *ctx = dev->private;
     struct oncpu_binding *state = prof_binding_find(&ctx->bindings, cpu, tid);
 
+    // An open lost range, or closed without a lost. See LOST_END_OPEN.
+    if (!event->lost.lost)
+        return;
+
     print_lost_fn(dev, event, cpu, tid);
 
     if (using_order(dev)) {

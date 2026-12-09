@@ -309,6 +309,10 @@ static void kvm_exit_lost(struct prof_dev *dev, union perf_event *event, int cpu
     struct kvmexit_ctx *ctx = dev->private;
     struct kvm_exit_binding *state = prof_binding_find(&ctx->bindings, cpu, tid);
 
+    // An open lost range, or closed without a lost. See LOST_END_OPEN.
+    if (!event->lost.lost)
+        return;
+
     print_lost_fn(dev, event, cpu, tid);
 
     if (using_order(dev)) {

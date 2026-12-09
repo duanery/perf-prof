@@ -69,6 +69,11 @@ struct perf_mmap_event {
     u64 maybe_lost_end;
     u64 pause_start_time; // ns
     bool lost_pause;
+    /*
+     * A drain read past the lost_start event, the profiler is
+     * told that a lost range opens at `event_mono_time'.
+     */
+    bool lost_open;
 } __attribute__((aligned(ALIGN_SIZE)));
 
 /*
@@ -219,6 +224,9 @@ static u64 perf_sample_watermark(struct prof_dev *dev)
     return min_watermark;
 }
 
+static void perf_mmap_event_lost_close(struct prof_dev *main_dev, struct perf_mmap_event *mmap_event,
+                                       struct perf_record_lost *lost, heapclock_t lost_end);
+
 int order_mmap_add(struct prof_dev *dev, struct perf_mmap *map)
 {
     struct perf_mmap_event *mmap_event = NULL;
@@ -258,6 +266,14 @@ void order_mmap_del(struct prof_dev *dev, struct perf_mmap *map)
         struct perf_mmap_event *mmap_event = (struct perf_mmap_event *)heap_event;
 
         if (heap_event->type == PERF_MMAP_EVENT && mmap_event->map == map) {
+            /* No writer left, no lost follows. */
+            if (mmap_event->lost_open) {
+                struct prof_dev *main_dev = order_main_dev(dev);
+                struct perf_record_lost lost = {.lost = 0};
+
+                perf_mmap_event_lost_close(main_dev, mmap_event, &lost,
+                                           main_dev->order.heap_popped_time);
+            }
             if (order_main_dev(dev)->order.inprocess) {
                 heap_event->removed = true;
                 order_main_dev(dev)->order.nr_removed++;
@@ -449,6 +465,45 @@ u64 heapclock_to_perfclock(struct prof_dev *dev, heapclock_t time)
         return time;
 }
 
+/*
+ * A drain reads past the lost_start event of @mmap_event: the events of the
+ * other ring buffers after it are processed before knowing whether a lost
+ * follows. Tell the profiler that a lost range opens at lost_start and is not
+ * closed yet, it drops the events within, see LOST_END_OPEN.
+ */
+static void perf_mmap_event_lost_open(struct prof_dev *main_dev, struct perf_mmap_event *mmap_event)
+{
+    struct heap_event *heap_event = &mmap_event->base;
+    struct prof_dev *dev = heap_event->dev;
+    struct perf_record_lost lost = {
+        .header = {PERF_RECORD_LOST, 0, sizeof(struct perf_record_lost)},
+    };
+
+    mmap_event->lost_open = 1;
+    dev->order.nr_lost_open++;
+    dev->prof->lost(dev, (union perf_event *)&lost, heap_event->cpu, heap_event->tid,
+                    heapclock_to_evclock(main_dev, mmap_event->event_mono_time), LOST_END_OPEN);
+}
+
+/*
+ * Close the lost range opened by perf_mmap_event_lost_open() at @lost_end,
+ * with the lost seen there, or no lost (@lost->lost is 0).
+ */
+static void perf_mmap_event_lost_close(struct prof_dev *main_dev, struct perf_mmap_event *mmap_event,
+                                       struct perf_record_lost *lost, heapclock_t lost_end)
+{
+    struct heap_event *heap_event = &mmap_event->base;
+    struct prof_dev *dev = heap_event->dev;
+
+    mmap_event->lost_open = 0;
+    lost->header.type = PERF_RECORD_LOST;
+    lost->header.misc = 0;
+    lost->header.size = sizeof(struct perf_record_lost);
+    dev->prof->lost(dev, (union perf_event *)lost, heap_event->cpu, heap_event->tid,
+                    heapclock_to_evclock(main_dev, mmap_event->event_mono_time),
+                    heapclock_to_evclock(main_dev, lost_end));
+}
+
 static union perf_event *
 perf_mmap_fix_out_of_order(struct prof_dev *main_dev, struct prof_dev *dev,
                            struct heap_event *heap_event, heapclock_t popped_time, int popped_cpu,
@@ -510,6 +565,7 @@ static int perf_mmap_event_init(struct heap_event *heap_event, struct prof_dev *
         perf_mmap__read_init(map) < 0)
         return -1;
 
+    lost.id = 0;
     lost.lost = 0;
 retry:
     event = perf_mmap__read_event(map, &writable);
@@ -587,10 +643,16 @@ retry:
                                        main_dev->order.heap_popped_cpu,
                                        main_dev->order.heap_popped_tid);
 
-        if (unlikely(lost.lost)) {
+        /*
+         * The lost range opened by a drain closes at the first event after
+         * lost_start, with or without a lost.
+         */
+        if (unlikely(mmap_event->lost_open))
+            perf_mmap_event_lost_close(main_dev, mmap_event, &lost, heap_event->time);
+        else if (unlikely(lost.lost)) {
             if (mmap_event->event_mono_time/*lost_start*/ < main_dev->order.heap_popped_time)
-                fprintf(stderr, "BUG: unsafe lost event %lu < popped %lu\n",
-                                 mmap_event->event_mono_time, main_dev->order.heap_popped_time);
+                fprintf(stderr, "BUG: %s unsafe lost event %lu < popped %lu\n",
+                                 dev->prof->name, mmap_event->event_mono_time, main_dev->order.heap_popped_time);
 
             dev->prof->lost(dev, (union perf_event *)&lost, cpu, tid,
                             heapclock_to_evclock(main_dev, mmap_event->event_mono_time),
@@ -909,12 +971,8 @@ void order_process(struct prof_dev *dev, struct perf_mmap *target_map, perfclock
             break;
         }
 
-        /*
-         * Don't care about the correctness of lost. A drain reads its ring
-         * buffer to the end: waiting for the lost of another one would stop
-         * it short, leaving the events of the removed writers behind.
-         */
-        if (!dev->prof->lost || main_dev->order.drain_map || main_dev->inclose)
+        // Don't care about the correctness of lost.
+        if (!dev->prof->lost || main_dev->inclose)
             goto skip_lost_detect;
 
         /*                     lost
@@ -966,14 +1024,23 @@ void order_process(struct prof_dev *dev, struct perf_mmap *target_map, perfclock
                 dev->order.nr_maybe_lost++;
             }
         } else if (perf_mmap__empty(map)) {
-            // Keep the lost_start event in the ringbuffer.
-            if (mmap_event->lost_pause == 1)
+            /*
+             * A drain reads its ring buffer to the end: waiting for the lost
+             * of another one would stop it short, leaving the events of the
+             * removed writers behind. Read past the lost_start event, a lost
+             * range opens once the ring buffer becomes empty, see
+             * perf_mmap_event_lost_open().
+             */
+            if (!main_dev->order.drain_map) {
+                // Keep the lost_start event in the ringbuffer.
+                if (mmap_event->lost_pause == 1)
+                    break;
+                dev->order.nr_maybe_lost_pause++;
+                mmap_event->lost_pause = 1;
+                mmap_event->pause_start_time = get_ktime_ns();
+                main_dev->order.break_reason = ORDER_BREAK_LOST_WAIT;
                 break;
-            dev->order.nr_maybe_lost_pause++;
-            mmap_event->lost_pause = 1;
-            mmap_event->pause_start_time = get_ktime_ns();
-            main_dev->order.break_reason = ORDER_BREAK_LOST_WAIT;
-            break;
+            }
         }
         if (unlikely(mmap_event->lost_pause)) {
             mmap_event->lost_pause = 0;
@@ -1072,6 +1139,14 @@ void order_process(struct prof_dev *dev, struct perf_mmap *target_map, perfclock
         } else {
             perf_mmap__read_done(map);
             min_heap_pop(heap, &funcs, NULL);
+            /*
+             * Empty at `maybe_lost_end': the last event is the lost_start
+             * event, only a drain reads past it. The other ring buffers go
+             * on before this one sees whether a lost follows.
+             */
+            if (unlikely(map->end == mmap_event->maybe_lost_end) &&
+                main_dev->order.drain_map && dev->prof->lost && !main_dev->inclose)
+                perf_mmap_event_lost_open(main_dev, mmap_event);
             prof_dev_put(dev);
         }
 

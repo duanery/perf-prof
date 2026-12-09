@@ -243,6 +243,9 @@ enum {
     OMIT_CALLCHAIN = 2,
 };
 
+// The lost_end of an open lost range, see monitor::lost().
+#define LOST_END_OPEN ULLONG_MAX
+
 typedef struct monitor {
     struct monitor *next;
     const char *name;
@@ -298,6 +301,10 @@ typedef struct monitor {
 
     //PERF_RECORD_LOST             = 2,
     // lost_start: evclock_t, lost_end: evclock_t.
+    // lost_end == LOST_END_OPEN: the lost range opens at lost_start, not known
+    // yet whether a lost follows, event->lost.lost is 0. The events after
+    // lost_start are unsafe until a later lost() of the same cpu and tid
+    // closes it: lost_end is known, event->lost.lost may still be 0.
     void (*lost)(struct prof_dev *dev, union perf_event *event, int cpu, int tid, u64 lost_start, u64 lost_end);
 
     //PERF_RECORD_COMM             = 3,
@@ -471,6 +478,7 @@ struct prof_dev {
         u64 nr_maybe_lost;
         u64 nr_maybe_lost_pause;
         u64 maybe_lost_pause_time; // ns
+        u64 nr_lost_open; // Lost ranges opened by a drain.
         u64 nr_stream_pause;
         u64 stream_pause_time;
     } order;
