@@ -995,8 +995,10 @@ __poll_del(ext, fd, events, map, retired):
 
 堆排序器保证参与排序的所有 ring 上的事件按时间有序。堆持有 ring 的引用：`new_map` 时加入，
 `retired` 时 `order_mmap_del()`。退役发生在完成步骤，此前收割时 ring 还在堆里，`order_drain()` 能
-把它的事件按序读完。drain 期间所有 ring 都不做丢失检测：别的 ring 等待 lost_start 事件会让堆停下，
-drain 读不到末尾，被删 writer 的事件留到 id 注销之后。ptrace 不操作 order。
+把它的事件按序读完。drain 期间不等待 lost_start 事件：别的 ring 等待会让堆停下，drain 读不到末尾，
+被删 writer 的事件留到 id 注销之后。drain 读过某个 ring 的 lost_start 事件、这个 ring 读空时，order 向
+profiler 打开一个 lost 区间（`lost_end` 为 `LOST_END_OPEN`），profiler 丢弃区间内的事件；这个 ring
+读到下一个事件时关闭区间（带上 lost 数，可能为 0），ring 退役时以 0 关闭。ptrace 不操作 order。
 
 ### 8.3 ptrace
 

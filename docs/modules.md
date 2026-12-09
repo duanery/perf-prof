@@ -75,6 +75,10 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
   - 需要 `PERF_SAMPLE_TIME`；堆的大小按 mmap 数确定，在 mmap 之后初始化。
   - **lost**：不开 order 时 lost 回调的 `lost_start/lost_end` 为 0；开了 order 是一个 evclock 区间。
     只有实现了 `lost` 回调才做丢失预测，可能暂停等待（LOST_WAIT），增加输出延迟。lost 之后的状态正确性由 profiler 自己保证。
+  - **开放的 lost 区间**：`order_drain()` 不等待，读过 lost_start 事件后以 `lost_end == LOST_END_OPEN`、`lost.lost == 0`
+    调用 `lost` 回调；之后同一 cpu/tid、同一 `lost_start` 的 `lost` 回调关闭它（`lost.lost` 可能为 0）。
+    实现 `lost` 回调的 profiler 必须按 cpu/tid 找到开放的区间更新 `end_time`，区间开放期间丢弃 `lost_start` 之后的事件；
+    `lost.lost == 0` 的回调不打印。
   - **stream**：`read_event` 必须正确设置 writable / converted；处理中 unregister 或删除 mmap 只打标记、延迟释放；
     `order_process()` 不可重入，在处理中调用直接返回。
   - `reduce_wakeup_times()` 作用于 open 之前的 attr；子 dev 的水位改为 50%，事件要等 parent flush 才可见。
