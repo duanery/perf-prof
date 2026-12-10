@@ -1569,6 +1569,8 @@ err_out:
     return NULL;
 }
 
+static void tp_bpf_ksyms_del(void *priv, unsigned long long addr, unsigned int len, const char *name);
+
 void tp_list_free(struct tp_list *tp_list)
 {
     int i, j;
@@ -1616,6 +1618,8 @@ void tp_list_free(struct tp_list *tp_list)
                 perf_evsel__set_own_cpus(tp->evsel, NULL);
             perf_cpu_map__put(tp->cpus);
         }
+        if (tp->bpf)
+            bpf_event_ksyms(tp->bpf, tp_bpf_ksyms_del, NULL);
         bpf_event_free(tp->bpf);
         if (tp->tp_cpu_prog)
             expr_destroy(tp->tp_cpu_prog);
@@ -2057,6 +2061,16 @@ err_return:
     return err;
 }
 
+static void tp_bpf_ksyms_add(void *priv, unsigned long long addr, unsigned int len, const char *name)
+{
+    ksyms_add_dyn(addr, len, name, "bpf");
+}
+
+static void tp_bpf_ksyms_del(void *priv, unsigned long long addr, unsigned int len, const char *name)
+{
+    ksyms_del_dyn(addr, len);
+}
+
 int tp_bpf_start(struct tp *tp)
 {
     struct expr_prog *prog = NULL;
@@ -2085,8 +2099,17 @@ int tp_bpf_start(struct tp *tp)
     }
     if (prog)
         expr_destroy(prog);
-    if (err < 0)
+    if (err < 0) {
         fprintf(stderr, "%s:%s failed to start\n", tp->sys, tp->name);
+        return err;
+    }
+    /*
+     * Add the JITed functions of the programs just loaded to the kernel
+     * symbols, which were read before they existed: a callchain through them
+     * would otherwise resolve to whatever static symbol is nearest below,
+     * often another process's BPF program.
+     */
+    bpf_event_ksyms(tp->bpf, tp_bpf_ksyms_add, NULL);
     return err;
 }
 
