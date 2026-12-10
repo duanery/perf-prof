@@ -208,6 +208,9 @@ struct env {
     char *perfeval_cpus;
     char *perfeval_pids;
 
+    /* agg */
+    int limit;
+
     /* sql */
     char *query;
     bool verify;

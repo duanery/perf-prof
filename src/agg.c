@@ -1,0 +1,517 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * agg: aggregate a number of events, grouped by a number or a string.
+ *
+ *   SELECT agg(num), groupby FROM event WHERE filter
+ *   GROUP BY groupby ORDER BY orderby DESC LIMIT --limit
+ *
+ * agg(num): count(num), sum(num), min(num), avg(num), p50(num), p95(num), p99(num), max(num)
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <linux/zalloc.h>
+#include <linux/strlist.h>
+#include <monitor.h>
+#include <tep.h>
+#include <latency_helpers.h>
+
+enum agg_func {
+    AGG_COUNT,
+    AGG_SUM,
+    AGG_MIN,
+    AGG_AVG,
+    AGG_P50,
+    AGG_P95,
+    AGG_P99,
+    AGG_MAX,
+    NR_AGG,
+};
+
+static const struct {
+    const char *name;
+    int width;
+    double q;   // the quantile of AGG_P*
+} agg_funcs[NR_AGG] = {
+    [AGG_COUNT] = {"count", 8},
+    [AGG_SUM]   = {"sum", 16},
+    [AGG_MIN]   = {"min", 12},
+    [AGG_AVG]   = {"avg", 12},
+    [AGG_P50]   = {"p50", 12, 0.50},
+    [AGG_P95]   = {"p95", 12, 0.95},
+    [AGG_P99]   = {"p99", 12, 0.99},
+    [AGG_MAX]   = {"max", 12},
+};
+
+struct agg_event {
+    struct tp *tp;
+    enum agg_func orderby;
+    int width[NR_AGG];  // of the column, wider for the unit
+};
+
+/*
+ * latency_node::extra: the quantiles, computed once per node. Sorting asks
+ * for them many times, and printing again.
+ */
+struct agg_quantile {
+    bool done;
+    u64 q[AGG_P99 - AGG_P50 + 1];
+};
+
+struct agg_ctx {
+    struct tp_list *tp_list;
+    struct agg_event *events;   // indexed by tp->idx, the instance of the nodes
+    struct latency_dist *dist;  // key: the group
+    struct strlist *strings;    // the values of string groups, the key of their nodes
+    // printing
+    int instance;
+    int nr_printed;
+};
+
+// PERF_SAMPLE_TID | PERF_SAMPLE_TIME | PERF_SAMPLE_ID | PERF_SAMPLE_CPU | PERF_SAMPLE_PERIOD | PERF_SAMPLE_RAW
+struct sample_type_raw {
+    struct {
+        __u32    pid;
+        __u32    tid;
+    }    tid_entry;
+    __u64   time;
+    __u64   id;
+    struct {
+        __u32    cpu;
+        __u32    reserved;
+    }    cpu_entry;
+    __u64   period;
+    struct {
+        __u32   size;
+        union {
+            __u8    data[0];
+            unsigned short common_type;
+        };
+    } __packed raw;
+};
+
+static int agg_orderby(struct tp *tp, enum agg_func *orderby)
+{
+    int i;
+
+    if (!tp->orderby) {
+        *orderby = AGG_SUM;
+        return 0;
+    }
+    for (i = 0; i < NR_AGG; i++) {
+        if (strcmp(tp->orderby, agg_funcs[i].name) == 0) {
+            *orderby = i;
+            return 0;
+        }
+    }
+    fprintf(stderr, "%s:%s: orderby=%s: not one of count|sum|min|avg|p50|p95|p99|max\n",
+                    tp->sys, tp->name, tp->orderby);
+    return -1;
+}
+
+static void monitor_ctx_exit(struct prof_dev *dev);
+static int monitor_ctx_init(struct prof_dev *dev)
+{
+    int i, j;
+    struct tp *tp;
+    struct env *env = dev->env;
+    struct agg_ctx *ctx = zalloc(sizeof(*ctx));
+    if (!ctx)
+        return -1;
+    dev->private = ctx;
+
+    if (env->verbose >= VERBOSE_EVENT)
+        tep__ref();
+    else
+        tep__ref_light();
+
+    if (!env->event)
+        goto failed;
+
+    ctx->tp_list = tp_list_new(dev, env->event);
+    if (!ctx->tp_list)
+        goto failed;
+
+    if (ctx->tp_list->nr_real_tp == 0 ||
+        ctx->tp_list->nr_real_tp != ctx->tp_list->nr_num_prog) {
+        fprintf(stderr, "Each event needs num=EXPR\n");
+        goto failed;
+    }
+
+    ctx->events = calloc(ctx->tp_list->nr_tp, sizeof(*ctx->events));
+    ctx->dist = latency_dist_new_quantile(true, true, sizeof(struct agg_quantile));
+    ctx->strings = strlist__new(NULL, NULL);
+    if (!ctx->events || !ctx->dist || !ctx->strings)
+        goto failed;
+
+    for_each_real_tp(ctx->tp_list, tp, i) {
+        struct agg_event *ev = &ctx->events[i];
+
+        if (tp->stack) {
+            fprintf(stderr, "%s:%s: the stack attribute is not supported\n", tp->sys, tp->name);
+            goto failed;
+        }
+        if (agg_orderby(tp, &ev->orderby) < 0)
+            goto failed;
+
+        ev->tp = tp;
+        for (j = 0; j < NR_AGG; j++) {
+            // "sum(us)": alias=str is the unit of num, but not of count.
+            int len = strlen(agg_funcs[j].name);
+
+            if (tp->alias && j != AGG_COUNT)
+                len += strlen(tp->alias) + 2;
+            ev->width[j] = len > agg_funcs[j].width ? len : agg_funcs[j].width;
+        }
+
+        if (env->verbose)
+            printf("name %s id %d filter %s num %s groupby %s orderby %s\n", tp->name, tp->id,
+                   tp->filter, tp->num, tp->groupby, agg_funcs[ev->orderby].name);
+    }
+
+    return 0;
+
+failed:
+    monitor_ctx_exit(dev);
+    return -1;
+}
+
+static void monitor_ctx_exit(struct prof_dev *dev)
+{
+    struct agg_ctx *ctx = dev->private;
+
+    free(ctx->events);
+    latency_dist_free(ctx->dist);
+    strlist__delete(ctx->strings);
+    tp_list_free(ctx->tp_list);
+    tep__unref();
+    free(ctx);
+}
+
+static int agg_init(struct prof_dev *dev)
+{
+    struct perf_evlist *evlist = dev->evlist;
+    struct agg_ctx *ctx;
+    struct perf_event_attr attr = {
+        .type          = PERF_TYPE_TRACEPOINT,
+        .config        = 0,
+        .size          = sizeof(struct perf_event_attr),
+        .sample_period = 1,
+        .sample_type   = PERF_SAMPLE_TID | PERF_SAMPLE_TIME | PERF_SAMPLE_ID | PERF_SAMPLE_CPU | PERF_SAMPLE_PERIOD |
+                         PERF_SAMPLE_RAW,
+        .read_format   = PERF_FORMAT_ID,
+        .pinned        = 1,
+        .disabled      = 1,
+        .watermark     = 1,
+    };
+    struct tp *tp;
+    int i;
+
+    if (monitor_ctx_init(dev) < 0)
+        return -1;
+    ctx = dev->private;
+
+    attr.wakeup_watermark = (dev->pages << 12) / 3;
+    prof_dev_env2attr(dev, &attr);
+
+    for_each_real_tp(ctx->tp_list, tp, i) {
+        struct perf_evsel *evsel;
+        evsel = tp_evsel_new(tp, &attr);
+        if (!evsel)
+            goto failed;
+        perf_evlist__add(evlist, evsel);
+    }
+    return 0;
+
+failed:
+    monitor_ctx_exit(dev);
+    return -1;
+}
+
+static int agg_filter(struct prof_dev *dev)
+{
+    struct agg_ctx *ctx = dev->private;
+    return tp_list_apply_filter(dev, ctx->tp_list);
+}
+
+static u64 agg_value(const struct latency_node *node, enum agg_func func)
+{
+    struct agg_quantile *quantile = (void *)node->extra;
+    int i;
+
+    switch (func) {
+    case AGG_COUNT: return node->n;
+    case AGG_SUM:   return node->sum;
+    case AGG_MIN:   return node->min;
+    case AGG_AVG:   return node->sum / node->n;
+    case AGG_MAX:   return node->max;
+    case AGG_P50:
+    case AGG_P95:
+    case AGG_P99:
+        if (!quantile->done) {
+            for (i = AGG_P50; i <= AGG_P99; i++) {
+                double q = tdigest_quantile(node->td, agg_funcs[i].q);
+                quantile->q[i - AGG_P50] = (u64)q;
+            }
+            quantile->done = true;
+        }
+        return quantile->q[func - AGG_P50];
+    case NR_AGG:
+    default:
+        return 0;
+    }
+}
+
+// Events in the order of -e, the groups of an event by its orderby, descending.
+static int agg_cmp(void *opaque, const struct latency_node *a, const struct latency_node *b)
+{
+    struct prof_dev *dev = opaque;
+    struct agg_ctx *ctx = dev->private;
+    enum agg_func orderby;
+    u64 va, vb;
+
+    if (a->instance != b->instance)
+        return a->instance < b->instance ? -1 : 1;
+
+    orderby = ctx->events[a->instance].orderby;
+    va = agg_value(a, orderby);
+    vb = agg_value(b, orderby);
+    if (va != vb)
+        return va > vb ? -1 : 1;
+    return 0;
+}
+
+/*
+ * SELECT agg(runtime/1000), comm FROM sched_stat_runtime GROUP BY comm ORDER BY p99 DESC LIMIT 10
+ *    count          sum(us)      min(us) ...      max(us) comm
+ * -------- ---------------- ------------ ... ------------ ----
+ *
+ * agg(num) stands for the columns, count(num) ... max(num), with the unit
+ * of alias=us.
+ */
+static void agg_print_header(struct prof_dev *dev, struct agg_event *ev)
+{
+    struct env *env = dev->env;
+    struct tp *tp = ev->tp;
+    int i, j;
+
+    printf("SELECT agg(%s)", tp->num);
+    if (tp->groupby)
+        printf(", %s", tp->groupby);
+    // The event name, without sys, as the table names of sql.
+    printf(" FROM %s", tp->name);
+    if (tp->filter && tp->filter[0])
+        printf(" WHERE %s", tp->filter);
+    if (tp->groupby) {
+        printf(" GROUP BY %s ORDER BY %s DESC", tp->groupby, agg_funcs[ev->orderby].name);
+        if (env->limit)
+            printf(" LIMIT %d", env->limit);
+    }
+    printf("\n");
+
+    for (i = 0; i < NR_AGG; i++) {
+        char title[64];
+
+        if (tp->alias && i != AGG_COUNT)
+            snprintf(title, sizeof(title), "%s(%s)", agg_funcs[i].name, tp->alias);
+        else
+            snprintf(title, sizeof(title), "%s", agg_funcs[i].name);
+        printf("%s%*s", i ? " " : "", ev->width[i], title);
+    }
+    if (tp->groupby)
+        printf(" %s", tp->groupby);
+    printf("\n");
+
+    for (i = 0; i < NR_AGG; i++) {
+        printf("%s", i ? " " : "");
+        for (j = 0; j < ev->width[i]; j++) printf("-");
+    }
+    if (tp->groupby) {
+        printf(" ");
+        for (j = 0; j < strlen(tp->groupby); j++) printf("-");
+    }
+    printf("\n");
+}
+
+static void agg_print_node(void *opaque, struct latency_node *node)
+{
+    struct prof_dev *dev = opaque;
+    struct env *env = dev->env;
+    struct agg_ctx *ctx = dev->private;
+    struct agg_event *ev = &ctx->events[node->instance];
+    struct tp *tp = ev->tp;
+    int i;
+
+    if (node->instance != ctx->instance) {
+        if (ctx->instance < 0)
+            print_time(stdout);
+        printf("\n");
+        ctx->instance = node->instance;
+        ctx->nr_printed = 0;
+        agg_print_header(dev, ev);
+    }
+
+    if (env->limit && ctx->nr_printed >= env->limit)
+        return;
+    ctx->nr_printed++;
+
+    for (i = 0; i < NR_AGG; i++)
+        printf("%s%*lu", i ? " " : "", ev->width[i], agg_value(node, i));
+    if (tp->groupby_prog) {
+        if (tp->groupby_prog->ret_string)
+            printf(" %s", (const char *)(unsigned long)node->key);
+        else
+            printf(" %ld", (long)node->key);
+    }
+    printf("\n");
+}
+
+static void agg_interval(struct prof_dev *dev)
+{
+    struct agg_ctx *ctx = dev->private;
+
+    ctx->instance = -1;
+    latency_dist_print_cmp(ctx->dist, agg_cmp, agg_print_node, dev);
+    // The nodes, keyed by these strings, are all freed by printing.
+    rblist__exit(&ctx->strings->rblist);
+}
+
+static void agg_exit(struct prof_dev *dev)
+{
+    agg_interval(dev);
+    monitor_ctx_exit(dev);
+}
+
+static long agg_ftrace_filter(struct prof_dev *dev, union perf_event *event, int cpu, int tid)
+{
+    struct agg_ctx *ctx = dev->private;
+    struct sample_type_raw *data = (void *)event->sample.array;
+    struct perf_evsel *evsel = perf_evlist__id_to_evsel(dev->evlist, data->id, NULL);
+    struct tp *tp = tp_from_evsel(evsel, ctx->tp_list);
+
+    if (!tp) return 0;
+    if (!tp->ftrace_filter)
+        return 1;
+    return tp_prog_run(tp, tp->ftrace_filter,
+                       GLOBAL(data->cpu_entry.cpu, data->tid_entry.pid, data->raw.data, data->raw.size));
+}
+
+static void agg_sample(struct prof_dev *dev, union perf_event *event, int cpu, int tid)
+{
+    struct agg_ctx *ctx = dev->private;
+    struct env *env = dev->env;
+    struct sample_type_raw *data = (void *)event->sample.array;
+    struct expr_global *glo;
+    struct perf_evsel *evsel;
+    struct tp *tp;
+    u64 num, key = 0;
+
+    evsel = perf_evlist__id_to_evsel(dev->evlist, data->id, NULL);
+    tp = tp_from_evsel(evsel, ctx->tp_list);
+    if (!tp)
+        return;
+
+    glo = GLOBAL(data->cpu_entry.cpu, data->tid_entry.pid, data->raw.data, data->raw.size);
+    num = tp_get_num(tp, glo);
+    if (tp->groupby_prog) {
+        long value = tp_prog_run(tp, tp->groupby_prog, glo);
+
+        if (tp->groupby_prog->ret_string) {
+            const char *str = value == -1 ? "Error" : (value ? (const char *)value : "(null)");
+            struct rb_node *rbn = rblist__findnew(&ctx->strings->rblist, str);
+
+            if (!rbn)
+                return;
+            key = (u64)(unsigned long)rb_entry(rbn, struct str_node, rb_node)->s;
+        } else
+            key = value;
+    }
+    latency_dist_input(ctx->dist, tp->idx, key, num, 0);
+
+    if (env->verbose >= VERBOSE_EVENT) {
+        if (dev->print_title) prof_dev_print_time(dev, data->time, stdout);
+        tep__update_comm(NULL, data->tid_entry.tid);
+        tp_print_event(tp, data->time, data->cpu_entry.cpu, data->tid_entry.tid,
+                       data->raw.data, data->raw.size);
+    }
+}
+
+static void agg_help(struct help_ctx *hctx)
+{
+    int i, j;
+    struct env *env = hctx->env;
+
+    printf(PROGRAME " agg ");
+    printf("-e \"");
+    for (i = 0; i < hctx->nr_list; i++) {
+        struct tp *tp;
+        for_each_real_tp(hctx->tp_list[i], tp, j) {
+            printf("%s:%s/%s/num=%s/groupby=%s/orderby=%s/alias=%s/", tp->sys, tp->name,
+                   tp->filter&&tp->filter[0]?tp->filter:".", tp->num?:".", tp->groupby?:".",
+                   tp->orderby?:".", tp->alias?:".");
+            if (i != hctx->nr_list - 1 ||
+                j != hctx->tp_list[i]->nr_tp - 1)
+                printf(",");
+        }
+    }
+    printf("\" ");
+
+    if (env->limit)
+        printf("--limit %d ", env->limit);
+    common_help(hctx, true, true, true, true, false, false, true);
+
+    if (!env->limit)
+        printf("[--limit .] ");
+    common_help(hctx, false, true, true, true, false, false, true);
+    printf("\n");
+}
+
+
+static const char *agg_desc[] = PROFILER_DESC("agg",
+    "[OPTION...] -e EVENT[...] [-i INT] [--limit N]",
+    "Aggregate a number of events, grouped by a field.", "",
+    "SYNOPSIS",
+    "    Group the events, and aggregate a number of each group, like SQL:",
+    "",
+    "        SELECT agg(num), groupby FROM EVENT WHERE filter",
+    "        GROUP BY groupby ORDER BY orderby DESC LIMIT N",
+    "",
+    "    agg(num) stands for count(num), sum(num), min(num), avg(num), p50(num),",
+    "    p95(num), p99(num) and max(num), the columns of the output. Each event",
+    "    is printed as this SQL, followed by the table of its groups.",
+    "",
+    "    ATTR of each event:",
+    "        num=EXPR      The number to aggregate. Required.",
+    "        groupby=EXPR  Group by a number, or by a string if EXPR is a char *,",
+    "                      e.g. comm, ksymbol(call_site). Dflt: one group.",
+    "        orderby=FUNC  Sort the groups by count|sum|min|avg|p50|p95|p99|max,",
+    "                      descending. Dflt: sum.",
+    "        alias=str     The unit of num, shown in the titles: sum(str), ...",
+    "",
+    "    --limit N prints the first N groups of each event. The groups are printed",
+    "    and cleared every interval, or once at exit without -i.",
+    "",
+    "EXAMPLES",
+    "    "PROGRAME" agg -e sched:sched_stat_runtime help",
+    "    "PROGRAME" agg -e sched:sched_stat_runtime//num=runtime/ -C 0 -i 1000",
+    "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=\"runtime/1000\"/alias=us/' -C 0 -i 1000",
+    "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/orderby=p99/' -i 1000 --limit 10",
+    "    "PROGRAME" agg -e 'kmem:kmalloc//num=bytes_alloc/groupby=ksymbol(call_site)/orderby=count/' -i 1000 --limit 10",
+    "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=pid/,sched:sched_stat_wait//num=delay/groupby=pid/' -i 1000");
+static const char *agg_argv[] = PROFILER_ARGV("agg",
+    PROFILER_ARGV_OPTION,
+    PROFILER_ARGV_PROFILER, "event", "limit");
+static profiler agg = {
+    .name = "agg",
+    .desc = agg_desc,
+    .argv = agg_argv,
+    .pages = 64,
+    .help = agg_help,
+    .init = agg_init,
+    .filter = agg_filter,
+    .deinit = agg_exit,
+    .interval = agg_interval,
+    .ftrace_filter = agg_ftrace_filter,
+    .sample = agg_sample,
+};
+PROFILER_REGISTER(agg)
