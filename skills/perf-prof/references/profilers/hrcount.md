@@ -221,4 +221,4 @@ perf-prof hrcount -e sched:sched_switch -C 0 --period 1ms -i 500
 
 ## 相关资源
 - [top.md](top.md) - 键值聚合统计
-- [num-dist.md](num-dist.md) - 数值分布分析
+- [agg.md](agg.md) - 分组聚合与数值分布

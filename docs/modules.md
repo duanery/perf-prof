@@ -250,7 +250,7 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
 - **源码**：`src/bpf_event.c`、`src/bpf_event.h`；构建 `build/Makefile.build`（`%.event.o`）、`src/bpf-skel/bpf_event.tmpl.c`、
   `src/bpf-skel/bpf_event.bpf.h`；事件源：`src/bpf-skel/xxx.bpf.c` + `xxx.h`（事件结构体）+ 可选的 `src/bpf_xxx.c`（用户态 ops）。
 - **能力**：把内置 BPF 程序产生的事件当作 tracepoint 用：`list` / `help` / 补全 / 通配符都能看到；字段与大小从 BTF 读出，
-  `/EXPR/` 是内核态过滤（3.5）；样本经 `PERF_COUNT_SW_BPF_OUTPUT` 进 ring buffer，可与 tracepoint 一起 order、multi-trace、top、num-dist。
+  `/EXPR/` 是内核态过滤（3.5）；样本经 `PERF_COUNT_SW_BPF_OUTPUT` 进 ring buffer，可与 tracepoint 一起 order、multi-trace、top、agg。
   - 两层接口：**源**（`bpf_event_source_*`：find / fields / size / desc / help / print，只读元信息，随进程存在）；
     **实例**（`bpf_event_new` / `_start` / `_free`：每个 tp 一个，自己 open、过滤、prepare、load 并 attach 一份 skeleton）。
   - 写一个新源：`.bpf.c` 里写 `BPF_EVENT_DESC("...")`、名为 `perf_events` 的 `PERF_EVENT_ARRAY` map、`DEFINE_EXPR_FILTER(struct 事件)`，
@@ -363,8 +363,12 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
   `global_var_declare.is_string` 标记文本型 `char` 数组（与 `u8` 数组区分，供 python 的 str/bytes、sql 的 TEXT/BLOB 使用），
   只有 BPF 事件的字段（`bpf_expr_filter_fields()`，按 BTF 类型名 `char`）会设置；tracepoint 字段恒为 false，
   它们的字符串属性仍从 libtraceevent 读（`tep__string_field_as_binary()`）。表达式编译器不看这一位。
+  `expr_prog.ret_string` 记录表达式的值是否为 `char *`（char 数组字段、字符串字面量、`ksymbol()` 等返回字符串的函数），
+  调用者据此把 `expr_run()` 的值当作字符串，如 agg 的 `groupby=` 按字符串或数值分组。
 - **注意事项**：
   - 编译器用全局状态与 `setjmp`，**不可重入、不能多线程**。
+  - `ret_string` 的字符串指向 prog 的 data（字段）、字面量或函数的静态缓冲，下一次 run 就可能被覆盖，要保存须复制。
+    `u8` 数组也是 `char *`（不看 `is_string`）。
   - 每个 prog 只有一块 data：先 load 再 run，同一个 prog 不能在嵌套回调里交叉 load / run。
   - data 的大小按声明字段的最大偏移向上取整到 256 字节，变长 raw 超出时 load 失败。
   - 引用了 `ksymbol()` / `comm_get()` 的 prog 持有符号表 / global_comm 引用直到 `expr_destroy()`；
@@ -424,7 +428,9 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
 - **源码**：`src/latency_helpers.c`、`src/latency_helpers.h`、`lib/tdigest.c`
 - **能力**：按 (instance, key) 统计延迟的次数、总和、最小、最大，可选 tdigest 分位。
 - **注意事项**：
-  - **`latency_dist_print()` / `print_sorted()` 打印的同时删除节点**，打印一次即清空。
+  - **`latency_dist_print()` / `print_sorted()` / `print_cmp()` 打印的同时删除节点**，打印一次即清空。
+    `print_sorted()` 按 instance、sum 降序；`print_cmp()` 按调用者的比较函数，比较为相等的再按 instance、key 排，
+    比较函数里读 tdigest 分位开销不小，可缓存到 extra（agg 的做法）。
   - 分位模式每个节点一个 tdigest、每次 input 都插入，内存与 CPU 开销明显。
   - extra 区域删除节点时直接 free，不能放需要释放的指针。
   - 有引用计数（`latency_dist_ref()` / `free()`）。

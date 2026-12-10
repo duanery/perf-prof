@@ -3,7 +3,7 @@ name: perf-prof
 metadata:
   version: "0.2.0"
   source: https://github.com/OpenCloudOS/perf-prof.git
-description: 使用perf-prof进行Linux系统问题分析。perf-prof是基于perf_event的系统级分析工具，事件在内存中实时处理，可长期运行。触发场景：(1) CPU使用率高、热点分析 (2) 进程状态异常(D/S状态多) (3) 延迟抖动、响应慢 (4) 内存泄露或增长异常 (5) 块设备IO慢 (6) 虚拟机性能问题 (7) 事件聚合统计 (8) 自定义脚本分析。核心分析器：profile(CPU采样)、task-state(进程状态)、multi-trace(延迟分析)、kmemleak(内存泄露)、blktrace(IO延迟)、top/sql(聚合统计)、kvm-exit(虚拟化退出)、rundelay(调度延迟)、syscalls(系统调用耗时)、python(自定义脚本分析)。附带现成工具脚本(tools/)：func_latency.sh(函数调用树耗时)、exec_trace.py(事件触发时的进程上下文快照/谁在做这件事)、kvm_userspace_exit_latency.py(QEMU userspace exit处理耗时)。适用于：性能问题定位、内核/应用开发调试、学习理解Linux内核机制（调度、内存、IO、中断等）。English: Linux system performance analysis with perf-prof, a perf_event-based tool for real-time in-memory event processing. Triggers: high CPU usage, hotspot profiling, process state issues (D/S states), latency spikes, slow response, memory leak detection, memory growth, block device IO slowness, VM performance issues, event aggregation, custom script analysis. Key profilers: profile (CPU sampling), task-state (process state), multi-trace (latency analysis), kmemleak (memory leak), blktrace (IO latency), top/sql (aggregation), kvm-exit (virtualization exit), rundelay (scheduling delay), syscalls (syscall latency), python (custom scripting).
+description: 使用perf-prof进行Linux系统问题分析。perf-prof是基于perf_event的系统级分析工具，事件在内存中实时处理，可长期运行。触发场景：(1) CPU使用率高、热点分析 (2) 进程状态异常(D/S状态多) (3) 延迟抖动、响应慢 (4) 内存泄露或增长异常 (5) 块设备IO慢 (6) 虚拟机性能问题 (7) 事件聚合统计 (8) 自定义脚本分析。核心分析器：profile(CPU采样)、task-state(进程状态)、multi-trace(延迟分析)、kmemleak(内存泄露)、blktrace(IO延迟)、top/sql/agg(聚合统计)、kvm-exit(虚拟化退出)、rundelay(调度延迟)、syscalls(系统调用耗时)、python(自定义脚本分析)。附带现成工具脚本(tools/)：func_latency.sh(函数调用树耗时)、exec_trace.py(事件触发时的进程上下文快照/谁在做这件事)、kvm_userspace_exit_latency.py(QEMU userspace exit处理耗时)。适用于：性能问题定位、内核/应用开发调试、学习理解Linux内核机制（调度、内存、IO、中断等）。English: Linux system performance analysis with perf-prof, a perf_event-based tool for real-time in-memory event processing. Triggers: high CPU usage, hotspot profiling, process state issues (D/S states), latency spikes, slow response, memory leak detection, memory growth, block device IO slowness, VM performance issues, event aggregation, custom script analysis. Key profilers: profile (CPU sampling), task-state (process state), multi-trace (latency analysis), kmemleak (memory leak), blktrace (IO latency), top/sql/agg (aggregation), kvm-exit (virtualization exit), rundelay (scheduling delay), syscalls (syscall latency), python (custom scripting).
 ---
 
 # perf-prof 系统性能分析
@@ -138,6 +138,7 @@ make
 以下分析器有文档，参考`references/`目录下的详细文档，优先通过第三步获取概要信息及示例：
 - [profile](references/profilers/profile.md) - CPU采样分析：采样分析内核态/用户态CPU利用率
 - [top](references/profilers/top.md) - 键值聚合统计分析：基于事件的键值聚合分析，用于分析系统事件分布和热点
+- [agg](references/profilers/agg.md) - 分组聚合分析：按字段（数值或字符串）分组，统计数值的count/sum/min/avg/p50/p95/p99/max，类似一条快速的SQL GROUP BY，不需要写SQL
 - [sql](references/profilers/sql.md) - SQL聚合分析：基于SQLite的事件聚合查询、统计计算、多维度数据透视等复杂分析操作，用于分析系统事件分布和热点。优先使用
 - [hrcount](references/profilers/hrcount.md) - 高精度事件计数分析：统计事件发生的频率，利用hrtimer实现毫秒/微秒级计数粒度，仅支持CPU级监控
 - [stat](references/profilers/hrcount.md) - 事件计数分析：统计事件发生的频率，支持CPU和进程级监控，与hrcount互补
@@ -167,7 +168,6 @@ make
 - page-faults - 缺页异常跟踪：跟踪进程或CPU的缺页异常，支持用户态寄存器采样辅助堆栈分析
 - ldlat-stores - Intel存储指令计数：统计Intel平台写内存指令的延迟（MEM_INST_RETIRED.ALL_STORES）
 - ldlat-loads - Intel加载延迟统计：统计Intel平台读内存指令的延迟（MEM_TRANS_RETIRED.*），可设置延迟阈值
-- num-dist - 数值分布分析：分析事件字段数值的分布情况，支持热图输出和调用图
 - percpu-stat - 精选事件统计：统计预置的系统关键事件（上下文切换、中断、软中断、定时器、KVM退出、网络收发、内存、文件系统、系统调用、CPU空闲等）
 - watchdog - Hard Lockup和Soft Lockup检测：基于NMI watchdog检测系统硬死锁和软死锁情况
 - cpu-util - CPU利用率报告：报告CPU在Guest/Host、用户态/内核态的利用率分布，基于profile实现 
@@ -208,10 +208,10 @@ make
 
 **按分析技术分类**
 - 采样分析：`profile`
-- 计数分析：`hrcount`,`stat`,`percpu-stat`,`hrtimer`,`num-dist`
+- 计数分析：`hrcount`,`stat`,`percpu-stat`,`hrtimer`
   - 高精度计数：`hrcount`
   - 低精度计数：`stat`
-- 聚合分析：`top`,`sql`
+- 聚合分析：`top`,`sql`,`agg`
 - 延迟分析：`multi-trace`,`nested-trace`
   - 调度延迟：`rundelay`
   - 系统调用耗时：`syscalls`
@@ -227,7 +227,7 @@ make
 **按事件依赖程度分类**
 - 无事件依赖类：`misc`,`kcore`,`list`,`usdt`,`help`
 - 内建事件类：`tlbstat`,`llcstat`,`hwstat`,`breakpoint`,`kvmmmu`,`irq-off`,`page-faults`,`ldlat-stores`,`ldlat-loads`,`oncpu`,`blktrace`,`kvm-exit`,`percpu-stat`,`watchdog`,`task-state`,`cpu-util`,`profile`,`split-lock`
-- 自定义事件类：`expr`,`stat`,`hrcount`,`event-care`,`hrtimer`,`rundelay`,`nested-trace`,`syscalls`,`kmemprof`,`multi-trace`,`top`,`num-dist`,`kmemleak`,`trace`,`sql`,`python`
+- 自定义事件类：`expr`,`stat`,`hrcount`,`event-care`,`hrtimer`,`rundelay`,`nested-trace`,`syscalls`,`kmemprof`,`multi-trace`,`top`,`agg`,`kmemleak`,`trace`,`sql`,`python`
 
 **ebpf类**
 `bpf:kvm_exit`
@@ -460,6 +460,9 @@ perf-prof top -h
 | alias=str | 事件别名 | top, multi-trace, sql |
 | key=EXPR | 关联键 | multi-trace, top |
 | top-by=EXPR | 排序字段 | top |
+| num=EXPR | 聚合的数值 | agg |
+| groupby=EXPR | 分组键（数值或字符串） | agg |
+| orderby=FUNC | 分组排序的聚合函数 | agg |
 | ptr=EXPR | 指针字段 | kmemleak |
 | size=EXPR | 大小字段 | kmemleak, kmemprof |
 | batch=N | 每N个事件立即处理 | 需要实时处理事件时使用 |
@@ -685,7 +688,7 @@ filter: trace events filter
 ### 事件属性
 - `stack` - 为指定的事件打开堆栈
 - `max-stack=int` - 指定堆栈的深度
-- `alias=str` - 事件别名，只用于`hrcount`, `hrtimer`, `multi-trace`, `num-dist`, `top`, `sql`
+- `alias=str` - 事件别名，只用于`hrcount`, `hrtimer`, `multi-trace`, `top`, `sql`；在`agg`中是`num`的单位，写进表头（如`sum(us)`）
 - `batch=N` - 每批处理N个事件，N=1表示每个事件立即处理，默认使用watermark策略。用于需要实时处理事件的场景（如读取短命进程的/proc信息）
 - `cpus=cpu[-cpu]` - 指定事件Attach到单独的cpu列表，与`-C, --cpus`指定的cpu列表取交集
 - `top-by=EXPR` - 增加top显示字段，参与输出排序，只用于`top`
@@ -693,7 +696,9 @@ filter: trace events filter
 - `comm=EXPR` - 计算显示的进程名，只用于`top`
 - `ptr=EXPR` - 计算内存分配返回的指针，用于内存分配事件，只用于`kmemleak`
 - `size=EXPR` - 计算内存分配的字节，用于内存分配事件，只用于`kmemleak`, `kmemprof`
-- `num=EXPR` - 计算分析数值分布的数值字段，只用于`num-dist`
+- `num=EXPR` - 要聚合的数值，只用于`agg`
+- `groupby=EXPR` - 分组键，表达式的值是`char *`（如`comm`、`ksymbol(call_site)`）时按字符串分组，否则按数值分组，只用于`agg`
+- `orderby=count|sum|min|avg|p50|p95|p99|max` - 分组按哪个聚合函数降序排列，默认`sum`，只用于`agg`
 - `key=EXPR` - 设置关联键字段，只用于`multi-trace`, `top`
 - `printkey=EXPR` - 打印key值，使用'key'作为变量，只用于`multi-trace`, `top`（如：printkey=printf("%d",key)）
 - `role=EXPR` - 计算事件的角色，延迟关系中作为起始事件还是结束事件，Bit0置位作为起始事件，Bit1置位作为结束事件，同时置位作为中间事件，只用于`multi-trace`

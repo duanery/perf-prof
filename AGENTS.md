@@ -114,7 +114,7 @@ perf-prof/
 | I/O / 存储 | `blktrace.c`, `llcstat.c`, `tlbstat.c` |
 | 硬件性能 | `hwstat.c`, `ldlat-loads.c`, `ldlat-stores.c`, `split-lock.c` |
 | 中断/定时器 | `hrtimer.c`, `hrcount.c`, `irq-off.c`, `watchdog.c` |
-| 事件跟踪 | `trace.c`, `event-care.c`, `stat.c`, `percpu-stat.c`, `num-dist.c` |
+| 事件跟踪 | `trace.c`, `event-care.c`, `stat.c`, `percpu-stat.c`, `agg.c` |
 | 断点/内存读 | `breakpoint.c`, `kcore.c` |
 | 探针管理 | `usdt.c` |
 | 脚本/查询 | `python.c`（需 `CONFIG_LIBPYTHON`）, `sql.c`（+ `src/sqlite/`） |

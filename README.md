@@ -195,6 +195,7 @@ perf-prof provides 30+ specialized profilers organized by category:
 ### Data Analysis
 - **sql** - SQL aggregation analysis with SQLite
 - **top** - Key-value statistical analysis
+- **agg** - Group by a field, aggregate count/sum/min/avg/p50/p95/p99/max of a number
 - **multi-trace** - Multi-event relationship analysis
 - **syscalls** - System call latency analysis
 - **python** - Custom Python script event processing
@@ -286,7 +287,9 @@ top-by=EXPR              # Sort field
 comm=EXPR                # Process name display
 ptr=EXPR                 # Pointer field
 size=EXPR                # Size field
-num=EXPR                 # Number distribution field
+num=EXPR                 # Number to aggregate (agg)
+groupby=EXPR             # Group by a number or a string (agg)
+orderby=FUNC             # Sort groups by count|sum|min|avg|p50|p95|p99|max (agg)
 ```
 
 ## Help System
@@ -314,6 +317,7 @@ num=EXPR                 # Number distribution field
 - [multi-trace](docs/profilers/multi-trace.md) - Multi-event analysis
 - [sql](docs/profilers/sql.md) - SQL aggregation analysis
 - [top](docs/profilers/top.md) - Key-value statistics
+- [agg](docs/profilers/agg.md) - Group-by aggregation
 - [kmemleak](docs/profilers/kmemleak.md) - Memory leak detection
 - [kvm-exit](docs/profilers/kvm-exit.md) - KVM exit analysis
 - [blktrace](docs/profilers/blktrace.md) - Block device I/O tracking

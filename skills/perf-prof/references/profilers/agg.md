@@ -1,0 +1,107 @@
+# agg - 分组聚合分析
+按事件的一个字段分组，统计另一个数值字段的 count/sum/min/avg/p50/p95/p99/max，相当于一条快速的 SQL `GROUP BY`。
+
+## 概述
+- **主要用途**: 按某个维度（进程、CPU、调用点、IO 类型……）看数值的分布与长尾，如每个进程运行时长的 p99、每个调用点的 kmalloc 大小
+- **适用场景**: 需要分位数（p50/p95/p99）的分组统计；紧急问题直接拼命令，不写 SQL
+- **功能分类**: 自定义事件类，聚合分析
+- **最低内核版本**: 3.10 (支持perf_event)
+- **特殊限制**:
+  - 需要root权限或CAP_SYS_ADMIN权限
+  - 不采样调用栈（`stack` 属性报错），要看具体事件或栈用 `trace` 加过滤器
+- **参与联合分析**: 不支持作为联合分析的事件源
+
+### 与 top / sql 的选择
+| 需求 | 选择 |
+|------|------|
+| 按键计数、累加字段之和，实时 top 显示 | top |
+| 按键看数值的分布（分位、最大值） | **agg** |
+| 复杂查询：多表、多条件聚合、HAVING、JOIN | sql |
+
+## 基础用法
+```bash
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N]
+```
+
+等价的 SQL：
+```sql
+SELECT agg(num), groupby FROM EVENT WHERE filter
+GROUP BY groupby ORDER BY orderby DESC LIMIT N
+-- agg(num) = count(num), sum(num), min(num), avg(num), p50(num), p95(num), p99(num), max(num)
+```
+
+### OPTION
+- `-i, --interval <ms>`: 每个周期输出并清零；不指定时只在退出时输出
+- `-C/-p/-t/--cgroups`: 观测范围
+
+### FILTER OPTION
+- `/filter/`: 内核态trace event过滤器（SQL 的 WHERE），失败时自动降级为用户态过滤
+
+### PROFILER OPTION
+- `-e, --event <EVENT,...>`: 事件选择器，多个事件用','分隔，每个事件各自聚合、各自输出
+- `--limit <N>`: 每个事件只输出排序后的前N组
+
+### 事件属性
+- `/num=EXPR/`: 要聚合的数值，**必填**。可在表达式里换算单位，如 `num=runtime/1000`
+- `/groupby=EXPR/`: 分组键，可选，不写时整个事件为一组。表达式的值是 `char *` 时按字符串分组
+  （char 数组字段如 `comm`/`rwbs`，`ksymbol(addr)`、`comm_get(pid)`、`syscall_name(id)` 等函数），否则按数值分组（`pid`、`_cpu`、`(a<<32)|b`）。只支持单键
+- `/orderby=FUNC/`: 分组按 `count|sum|min|avg|p50|p95|p99|max` 降序，默认 `sum`
+- `/alias=str/`: `num` 的单位，写进表头（`sum(us)`、`p99(us)`…，`count` 不带单位）
+
+## 输出
+
+每个事件一块：先一行该事件的 SQL（`FROM` 后是事件名，不含 sys，同 `sql` 的表名），再是分组表，分组列在最后。
+
+```
+SELECT agg(delay), comm FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIMIT 5
+   count              sum          min          avg          p50          p95          p99          max comm
+-------- ---------------- ------------ ------------ ------------ ------------ ------------ ------------ ----
+       5           370834            0        74166         1419       333743       333743       333743 kworker/11:2
+     339           214520            0          632            0            0            0       196094 node
+       3            98973            0        32991            0        98973        98973        98973 kworker/5:2
+```
+
+### 关键指标
+- `count`: 该组事件次数
+- `sum`/`avg`: 总量与均值，判断谁贡献最多
+- `p95`/`p99`/`max`: 长尾，`p99` 远大于 `p50` 说明有偶发的大值
+- 单位与 `num` 表达式相同（`delay`、`runtime` 为 ns）；换算后用 `alias=` 标出单位，如 `num="delay/1000"/alias=us/`
+
+### 解读要点
+- 分位数是 tdigest 估算值，`count` 小时分位接近离散的原值
+- 按长尾找问题用 `orderby=p99` 或 `orderby=max`；按总量找问题用默认的 `sum`
+- 分组很多（按 pid、按调用点）时加 `--limit`
+
+## 应用示例
+```bash
+# 查看事件字段
+perf-prof agg -e sched:sched_stat_runtime help
+
+# 不分组：运行时长分布
+perf-prof agg -e sched:sched_stat_runtime//num=runtime/ -C 0 -i 1000
+
+# 按进程名，按 p99 排序，前10
+perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/orderby=p99/' -i 1000 --limit 10
+
+# 按 CPU 分组
+perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=_cpu/' -C 0-3 -i 1000
+
+# 按调用点看 kmalloc 大小分布，按次数排序
+perf-prof agg -e 'kmem:kmalloc//num=bytes_alloc/groupby=ksymbol(call_site)/orderby=count/' -i 1000 --limit 10
+
+# 按读写类型看 IO 扇区数
+perf-prof agg -e 'block:block_rq_complete//num=nr_sector/groupby=rwbs/orderby=count/' -i 1000
+
+# 多事件：每个进程的运行时长和等待时长（us）
+perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=pid/alias=us/,sched:sched_stat_wait//num="delay/1000"/groupby=pid/alias=us/' -i 1000 --limit 10
+
+# BPF 事件源：按进程名看调度延迟长尾
+perf-prof agg -e 'bpf:sched_rundelay//num=rundelay/groupby=comm/orderby=p99/' -i 1000 --limit 10
+```
+
+注意：`sched:sched_stat_*` 需要 `sysctl kernel.sched_schedstats=1`。
+
+## 相关资源
+- [top.md](top.md) - 键值聚合统计
+- [sql.md](sql.md) - SQL聚合分析
+- [trace.md](trace.md) - 打印超过阈值的事件与调用栈（过滤器 + `stack`）

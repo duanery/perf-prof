@@ -338,7 +338,7 @@ sudo -E perf-prof trace -e 'bpf:wakeup/prio<120/' -C 0-3                      # 
 sudo -E perf-prof trace -e 'bpf:wakeup/pid==tgid && waker_cpu==1/' -C 0-3
 ```
 
-**组合其他分析器**：事件是普通事件，能用在 `sql`、`python`、`num-dist`、`multi-trace` 里，也可以和 tracepoint 混用，配 `--order` 按时间排序：
+**组合其他分析器**：事件是普通事件，能用在 `sql`、`python`、`agg`、`multi-trace` 里，也可以和 tracepoint 混用，配 `--order` 按时间排序：
 
 ```bash
 sudo -E perf-prof sql -e bpf:wakeup -C 0-3 -i 3000 \

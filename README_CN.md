@@ -201,6 +201,7 @@ perf-prof 提供 30+ 专用分析器，按类别组织：
 ### 数据分析
 - **sql** - SQL 聚合分析（基于 SQLite）
 - **top** - 键值统计分析
+- **agg** - 按字段分组，聚合数值的 count/sum/min/avg/p50/p95/p99/max
 - **multi-trace** - 多事件关系分析
 - **syscalls** - 系统调用延迟分析
 - **python** - Python 脚本事件处理
@@ -290,7 +291,9 @@ top-by=EXPR              # 排序字段
 comm=EXPR                # 进程名显示
 ptr=EXPR                 # 指针字段
 size=EXPR                # 大小字段
-num=EXPR                 # 数值分布字段
+num=EXPR                 # 聚合的数值（agg）
+groupby=EXPR             # 按数值或字符串分组（agg）
+orderby=FUNC             # 分组按 count|sum|min|avg|p50|p95|p99|max 排序（agg）
 ```
 
 ## 帮助系统
@@ -318,6 +321,7 @@ num=EXPR                 # 数值分布字段
 - [multi-trace](docs/profilers/multi-trace.md) - 多事件分析
 - [sql](docs/profilers/sql.md) - SQL 聚合分析
 - [top](docs/profilers/top.md) - 键值统计
+- [agg](docs/profilers/agg.md) - 分组聚合
 - [kmemleak](docs/profilers/kmemleak.md) - 内存泄露检测
 - [kvm-exit](docs/profilers/kvm-exit.md) - KVM 退出分析
 - [blktrace](docs/profilers/blktrace.md) - 块设备 I/O 跟踪

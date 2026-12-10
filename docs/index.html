@@ -323,7 +323,8 @@ perf-prof multi-trace \
         <a class="prof" href="profilers/top.md"><b>top</b><span><span class="zh">按任意键聚合，Top-N 排序</span><span class="en">Aggregate by any key, Top-N</span></span></a>
         <a class="prof" href="profilers/sql.md"><b>sql</b><span><span class="zh">把事件当作 SQLite 表查询</span><span class="en">Query events as SQLite tables</span></span></a>
         <div class="prof"><b>stat · percpu-stat</b><span><span class="zh">事件计数</span><span class="en">Event counters</span></span></div>
-        <div class="prof"><b>num-dist · hrcount</b><span><span class="zh">数值分布、高精度计数</span><span class="en">Value distribution, hi-res counts</span></span></div>
+        <a class="prof" href="profilers/agg.md"><b>agg</b><span><span class="zh">分组聚合，count / sum / p50 / p95 / p99</span><span class="en">Group by, count / sum / p50 / p95 / p99</span></span></a>
+        <div class="prof"><b>hrcount</b><span><span class="zh">高精度计数</span><span class="en">Hi-res counts</span></span></div>
       </div>
       <div class="pcat rv"><h4 style="color:var(--blue)"><span class="zh">CPU 与调度</span><span class="en">CPU &amp; scheduling</span></h4>
         <a class="prof" href="profilers/profile.md"><b>profile</b><span><span class="zh">CPU 采样、火焰图</span><span class="en">CPU sampling, flame graphs</span></span></a>
@@ -372,7 +373,7 @@ perf-prof multi-trace \
       <div class="gi rv"><h4><span class="zh">内存泄漏</span><span class="en">Memory leak</span></h4><p><span class="zh">分配 / 释放配对追踪</span><span class="en">Track alloc / free pairs</span></p><code>kmemleak</code><code>kmemprof</code><code>page-faults</code></div>
       <div class="gi rv"><h4><span class="zh">虚拟化开销</span><span class="en">Virtualization overhead</span></h4><p><span class="zh">VM-Exit 延迟与原因</span><span class="en">VM-exit latency and reasons</span></p><code>kvm-exit</code><code>bpf:kvm_exit</code><code>kvmmmu</code></div>
       <div class="gi rv"><h4><span class="zh">系统卡顿 / 锁死</span><span class="en">Stalls / lockups</span></h4><p><span class="zh">关中断、锁死前的内核栈</span><span class="en">IRQs off, stacks before a lockup</span></p><code>irq-off</code><code>watchdog</code></div>
-      <div class="gi rv"><h4><span class="zh">事件聚合统计</span><span class="en">Aggregate events</span></h4><p><span class="zh">按维度聚合，Top-N</span><span class="en">Group by dimension, Top-N</span></p><code>top</code><code>sql</code><code>num-dist</code><code>stat</code></div>
+      <div class="gi rv"><h4><span class="zh">事件聚合统计</span><span class="en">Aggregate events</span></h4><p><span class="zh">按维度聚合，Top-N</span><span class="en">Group by dimension, Top-N</span></p><code>top</code><code>sql</code><code>agg</code><code>stat</code></div>
     </div>
   </div>
 </section>

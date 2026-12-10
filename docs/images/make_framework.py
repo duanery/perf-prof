@@ -355,7 +355,7 @@ def framework_svg():
     pcx = gx + 3 * (sw_ + sg) + sw_ / 2
     groups = [
         ("trace", ["trace", "event-care", "usdt"], C["cyan"]),
-        ("count", ["stat", "top", "num-dist", "hrcount", "percpu-stat"], C["green"]),
+        ("count", ["stat", "top", "agg", "hrcount", "percpu-stat"], C["green"]),
         ("latency", ["multi-trace", "syscalls", "rundelay", "nested-trace"], C["amber"]),
         ("sched · cpu", ["task-state", "oncpu", "profile", "cpu-util"], C["blue"]),
         ("memory", ["kmemleak", "kmemprof", "page-faults"], C["pink"]),
