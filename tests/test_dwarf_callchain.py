@@ -5,7 +5,7 @@ Test DWARF unwind callchain support for profilers that support --user-callchain.
 DWARF unwind enables user-space stack unwinding using DWARF debug info,
 which is more reliable than frame pointer (FP) based unwinding.
 
-Profilers tested: profile, trace, multi-trace, task-state, num-dist,
+Profilers tested: profile, trace, multi-trace, task-state,
     kmemleak, kmemprof, syscalls, rundelay, nested-trace, hrtimer,
     page-faults, breakpoint, split-lock, python.
 """
@@ -101,23 +101,6 @@ def test_task_state_dwarf_flame_graph(runtime, memleak_check):
 def test_task_state_dwarf_D(runtime, memleak_check):
     #perf-prof task-state -i 1000 -m 256 -SD -g --user-callchain=dwarf
     prof = PerfProf(['task-state', '-i', '1000', '-m', '256', '-D', '-g', '--than', '5ms', '--user-callchain=dwarf'])
-    for std, line in prof.run(runtime, memleak_check):
-        result_check(std, line, runtime, memleak_check)
-
-
-# =============================================================================
-# num-dist
-# =============================================================================
-
-@pytest.fixture(autouse=False)
-def sysctl_kernel_sched_schedstats():
-    old = PerfProf.sysctl('kernel.sched_schedstats', '1')
-    yield
-    PerfProf.sysctl('kernel.sched_schedstats', old)
-
-def test_num_dist_dwarf(runtime, memleak_check, sysctl_kernel_sched_schedstats):
-    #perf-prof num-dist -e sched:sched_stat_runtime//num=runtime/ -i 1000 -g --user-callchain=dwarf -m 128
-    prof = PerfProf(['num-dist', '-e', 'sched:sched_stat_runtime//num=runtime/', '-i', '1000', '-g', '--user-callchain=dwarf', '-m', '512', '--than', '1ms'])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
 

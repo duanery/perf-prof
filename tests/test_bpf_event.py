@@ -117,8 +117,8 @@ def test_sched_rundelay_top(runtime, memleak_check):
     run_ok(['top', '-e', 'bpf:sched_rundelay//key=pid/comm=comm/top-by=rundelay/', '-i', '1000', '-m', '64'],
            runtime, memleak_check)
 
-def test_sched_rundelay_num_dist(runtime, memleak_check):
-    run_ok(['num-dist', '-e', 'bpf:sched_rundelay//num=rundelay/', '-i', '1000', '-m', '64'],
+def test_sched_rundelay_agg(runtime, memleak_check):
+    run_ok(['agg', '-e', 'bpf:sched_rundelay//num=rundelay/groupby=comm/orderby=p99/', '-i', '1000', '-m', '64'],
            runtime, memleak_check)
 
 def test_sched_rundelay_multi_trace(runtime, memleak_check):
