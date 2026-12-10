@@ -293,6 +293,11 @@ __x64_sys_clone / fork / vfork
 - 依赖：`src/bpf_kvm_exit.c` `kvm_exit_reason_in_args()`；`src/bpf-skel/kvm_exit.bpf.c`
 - 做法与后果：v5.16 起用 `tp/kvm/kvm_exit` 读 trace entry，之前用 `raw_tp` 读参数。两个程序读的是同一个 tracepoint，无法通过谁存在来区分，所以比较版本号。
 
+#### BPF 程序的 JIT 地址只能从 BPF_OBJ_GET_INFO_BY_FD 取
+- 内核：`kernel/bpf/syscall.c` `bpf_prog_get_info_by_fd()`、`kernel/bpf/core.c` `bpf_prog_ksym_set_addr()` / `bpf_prog_ksym_set_name()`；dbecd7388476 ("bpf: get kernel symbol addresses via syscall"), in v4.18；每个子程序的 tag 见 c872bdb38feb ("bpf: include sub program tags in bpf_prog_info"), in v5.0
+- 依赖：`src/bpf_event.c` `bpf_event_ksyms()`，由 `src/tep.c` `tp_bpf_start()` 调用
+- 做法与后果：`info.jited_ksyms` / `jited_func_lens` / `prog_tags` 与内核写进 ksym 树（`/proc/kallsyms` 的 `bpf_prog_<tag>_<name>`）的值同源，按它给 JIT 出来的程序登记名字，callchain 经过它时才显示自己的符号，而不是最近的静态符号（往往是别的进程的 BPF 程序）。`bpf_dump_raw_ok()` 不成立（非 CAP_SYSLOG、`kptr_restrict`）时地址为 0，此时不登记，退回原有行为。
+
 #### cpu v4 指令（符号扩展加载、有符号 div/mod）
 - 内核：1f9a1ea821ff ("bpf: Support new sign-extension load insns")、ec0e2da95f72 ("bpf: Support new signed div/mod instructions."), in v6.6
 - 依赖：`src/expr.c` `bpf_have_cpu_v4()`

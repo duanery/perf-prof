@@ -279,6 +279,10 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
   - **启动顺序**：`prof_dev_bpf_start()` 在 `perf_evlist__open()` 之后、`prof->filter()` 之前，此时才 load 并把 fd 放进 map；
     用户态过滤器先编译，BPF 后端失败（如旧内核的有符号除法）时事件不带内核过滤器重新启动，并退到用户态过滤（`tp->ftrace_filter`）。
   - **样本头的 comm / pid 是运行 BPF 程序的任务**，不一定是事件描述的任务；要给用户看的任务写在结构体里。
+  - **JIT 函数的符号**：`tp_bpf_start()` 启动后调 `bpf_event_ksyms()`，把每个已 attach 程序的 JIT 函数（`bpf_prog_<tag>_<name>`，
+    地址与名字取自 `BPF_OBJ_GET_INFO_BY_FD`）交给 `ksyms_add_dyn()` 登记，`tp_list_free()` 时注销。内核符号在 init
+    打开栈时就已读进 `/proc/kallsyms` 快照，不登记的话 callchain 经过这些程序会落到最近的静态符号（通常是别的进程的 BPF 程序）。
+    取不到地址（无 JIT、`kptr_restrict`）时不登记。
   - 不支持：`push=` / `pull=`、`prof_dev_replace_filter()`。
   - **python / sql 按字段访问**：字段一律经 `tep__event_fields(tp->id)` 取（BTF），不要用 `tep_find_event()`——BPF 事件不在 tep 里。
     raw 没有 trace_entry，读 `common_*` 会读到结构体的前 8 字节；要区分 `char[]`（文本）与 `u8[]`（字节）看 `is_string`（第 4 节）。
@@ -463,11 +467,14 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
 ### 7.1 符号解析
 
 - **源码**：`src/trace_helpers.c`、`src/trace_helpers.h`、`src/stack_helpers.c`、`src/misc.c`
-- **能力**：内核符号（kallsyms，含 BPF JIT 等动态符号）、进程符号（按 pid 加载 ELF / dso，带缓存）、文件偏移、
+- **能力**：内核符号（kallsyms，含 BPF JIT 等晚出现的动态符号）、进程符号（按 pid 加载 ELF / dso，带缓存）、文件偏移、
   MiniDebugInfo、demangle；块设备分区。
 - **注意事项**：
   - `ksyms_get/put()`、`function_resolver_ref/unref()`、`callchain_ctx_new/free()` 共用全局引用计数，
     返回的符号只在持有引用期间有效。
+  - `ksyms_add_dyn()/ksyms_del_dyn()` 给已加载的 kallsyms 补上晚出现的符号（如运行中加载的 BPF JIT 函数），
+    查找时先于静态符号、按 `[addr, addr + len]` 覆盖。符号表没加载时是空操作——那时没人解析内核地址，
+    而第一次加载会读到这些符号（见 2.8）。
   - **进程符号在第一次查询时对 /proc/pid/maps 做快照**，之后 dlopen 的库解析不到；进程已退出时加载失败且不缓存，
     每次查询都重读 /proc。按 pid 回收依赖 comm 的回收（需要有人持有 global_comm）。
   - `syms__file_offset()` 批量调用前 `syms__file_pin()`、用完 `unpin()`（同一字符串），否则每次都重新解析 ELF；
