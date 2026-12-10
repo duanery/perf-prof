@@ -51,6 +51,7 @@
 
 #include <bpf/libbpf.h>
 #include <bpf/btf.h>
+#include <bpf/bpf.h>
 #include <perf/evsel.h>
 #include <perf/cpumap.h>
 #include <perf/threadmap.h>
@@ -857,6 +858,115 @@ int bpf_event_start(struct bpf_event *ev, const char *filter, int flags, int ver
 void *bpf_event_skel(struct bpf_event *ev)
 {
     return ev->s;
+}
+
+/*
+ * The JITed functions of @prog, named as /proc/kallsyms names them:
+ * bpf_prog_<tag>_<name> for the main program, and bpf_prog_<tag>_<func> for
+ * each subprogram (BPF-to-BPF calls: what expr_filter() is compiled into).
+ *
+ * Kernel constraint: the JITed image is not visible to libbpf, whose
+ * bpf_program__fd() gives a fd only; its addresses come from
+ * bpf_prog_get_info_by_fd() (BPF_OBJ_GET_INFO_BY_FD), whose jited_ksyms,
+ * jited_func_lens and prog_tags are the same values bpf_prog_ksym_set_addr()
+ * and bpf_prog_ksym_set_name() in kernel/bpf/core.c put into the ksym tree
+ * behind /proc/kallsyms. Since dbecd7388476 ("bpf: get kernel symbol addresses
+ * via syscall"), in v4.18; per-subprogram tags since c872bdb38feb ("bpf:
+ * include sub program tags in bpf_prog_info"), in v5.0. The addresses are
+ * zeroed, and not copied at all, unless the caller may read raw kernel
+ * pointers (bpf_dump_raw_ok(), CAP_SYSLOG and kptr_restrict); then nothing
+ * is registered.
+ */
+static void prog_ksyms(struct bpf_event_source *src, struct bpf_program *prog,
+                       bpf_event_ksym_fn fn, void *priv)
+{
+    struct bpf_prog_info info;
+    struct bpf_func_info *finfo = NULL;
+    unsigned char (*tags)[BPF_TAG_SIZE] = NULL;
+    __u64 *ksyms = NULL, *lens = NULL;
+    __u32 len, n, nfinfo = 0, ntags = 0;
+    const char *prog_name = bpf_program__name(prog);
+    char name[256];
+    int fd, i;
+
+    fd = bpf_program__fd(prog);
+    if (fd < 0)
+        return;
+
+    memset(&info, 0, sizeof(info));
+    len = sizeof(info);
+    if (bpf_prog_get_info_by_fd(fd, &info, &len) < 0 || !info.nr_jited_ksyms)
+        return;
+    n = info.nr_jited_ksyms;
+
+    ksyms = calloc(n, sizeof(*ksyms));
+    lens = calloc(n, sizeof(*lens));
+    finfo = calloc(n, sizeof(*finfo));
+    tags = calloc(n, sizeof(*tags));
+    if (!ksyms || !lens || !finfo || !tags)
+        goto out;
+
+    memset(&info, 0, sizeof(info));
+    info.nr_jited_ksyms = n;
+    info.jited_ksyms = (__u64)(unsigned long)ksyms;
+    info.nr_jited_func_lens = n;
+    info.jited_func_lens = (__u64)(unsigned long)lens;
+    info.func_info_rec_size = sizeof(*finfo);
+    info.nr_func_info = n;
+    info.func_info = (__u64)(unsigned long)finfo;
+    info.nr_prog_tags = n;
+    info.prog_tags = (__u64)(unsigned long)tags;
+    len = sizeof(info);
+    if (bpf_prog_get_info_by_fd(fd, &info, &len) < 0)
+        goto out;
+    nfinfo = info.nr_func_info < n ? info.nr_func_info : n;
+    ntags = info.nr_prog_tags < n ? info.nr_prog_tags : n;
+
+    for (i = 0; i < n; i++) {
+        const char *fname = NULL;
+        char *p = name;
+
+        if (!ksyms[i] || !lens[i])
+            continue;
+        p += sprintf(p, "bpf_prog_");
+        if (i < ntags) {
+            int j;
+            for (j = 0; j < BPF_TAG_SIZE; j++)
+                p += sprintf(p, "%02x", tags[i][j]);
+        } else {
+            /* no per-function tag: the main program's, the same for all */
+            int j;
+            for (j = 0; j < BPF_TAG_SIZE; j++)
+                p += sprintf(p, "%02x", info.tag[j]);
+        }
+        if (i < nfinfo && finfo[i].type_id) {
+            const struct btf_type *t = btf__type_by_id(src->btf, finfo[i].type_id);
+            if (t)
+                fname = btf__name_by_offset(src->btf, t->name_off);
+        }
+        if (!fname || !fname[0])
+            fname = prog_name;
+        sprintf(p, "_%s", fname);
+        fn(priv, ksyms[i], lens[i], name);
+    }
+
+out:
+    free(ksyms);
+    free(lens);
+    free(finfo);
+    free(tags);
+}
+
+void bpf_event_ksyms(struct bpf_event *ev, bpf_event_ksym_fn fn, void *priv)
+{
+    struct bpf_program *prog;
+    struct bpf_object *obj;
+
+    if (!ev || !ev->s)
+        return;
+    obj = ev->src->skel->obj(ev->s);
+    bpf_object__for_each_program(prog, obj)
+        prog_ksyms(ev->src, prog, fn, priv);
 }
 
 /*

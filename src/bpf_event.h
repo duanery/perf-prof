@@ -38,6 +38,10 @@ struct perf_evsel;
 struct perf_event_attr;
 struct global_var_declare;
 struct bpf_event_source;    /* a registered source, lives for the whole process */
+
+/* A JITed BPF function: @addr for @len bytes, named as in /proc/kallsyms. */
+typedef void (*bpf_event_ksym_fn)(void *priv, unsigned long long addr,
+                                  unsigned int len, const char *name);
 struct bpf_event;           /* an instance: a BPF_OUTPUT evsel and, once started, a loaded BPF object */
 
 /* ---- registration: used by bpf_event.tmpl.c and a source's own .c ---- */
@@ -193,6 +197,12 @@ struct perf_evsel *bpf_event_evsel(struct bpf_event *ev);
 int bpf_event_start(struct bpf_event *ev, const char *filter, int flags, int verbose);
 /* For the source's own code: the skeleton (struct xxx_bpf *) once started, else NULL. */
 void *bpf_event_skel(struct bpf_event *ev);
+/*
+ * Call @fn for every JITed function of the started programs, named as in
+ * /proc/kallsyms: bpf_prog_<tag>_<name>. Nothing if not started, or the
+ * addresses cannot be read (no JIT, or kptr_restrict).
+ */
+void bpf_event_ksyms(struct bpf_event *ev, bpf_event_ksym_fn fn, void *priv);
 /* Detach and destroy, in any order with closing the evsel. NULL is a no-op. */
 void bpf_event_free(struct bpf_event *ev);
 
@@ -211,6 +221,7 @@ static inline struct bpf_event *bpf_event_new(struct bpf_event_source *src, cons
 static inline struct perf_evsel *bpf_event_evsel(struct bpf_event *ev) { return NULL; }
 static inline int bpf_event_start(struct bpf_event *ev, const char *filter, int flags, int verbose) { return -EOPNOTSUPP; }
 static inline void *bpf_event_skel(struct bpf_event *ev) { return NULL; }
+static inline void bpf_event_ksyms(struct bpf_event *ev, bpf_event_ksym_fn fn, void *priv) { }
 static inline void bpf_event_free(struct bpf_event *ev) { }
 
 #endif
