@@ -48,7 +48,7 @@ struct ksym_dyn {
     int len;
     int type;
     struct list_head link;
-    char name[0];
+    char name[0];   /* the name, then the module name, if any */
 };
 
 struct ksyms {
@@ -70,30 +70,59 @@ static void ksym_dyn_free(struct ksyms *ksyms)
     }
 }
 
-void ksym__register_unregister(struct ksyms *ksyms, struct perf_record_ksymbol *ksymbol)
+/*
+ * A symbol that is not in the /proc/kallsyms read by ksyms__load(): one that
+ * arrived afterwards, e.g. a BPF program loaded while running. It is looked up
+ * before the static symbols, and covers [addr, addr + len], so an address past
+ * it is not taken for the static symbol that happens to be the nearest below.
+ * @module may be NULL, for a symbol of the core kernel.
+ */
+void ksyms__add_dyn(struct ksyms *ksyms, unsigned long addr, unsigned int len,
+                    const char *name, const char *module)
+{
+    struct ksym_dyn *dyn;
+    size_t name_len = strlen(name) + 1;
+    size_t mod_len = module ? strlen(module) + 1 : 0;
+
+    if (!ksyms)
+        return;
+    dyn = malloc(sizeof(*dyn) + name_len + mod_len);
+    if (!dyn)
+        return;
+    dyn->sym.name = dyn->name;
+    dyn->sym.module = NULL;
+    dyn->sym.addr = addr;
+    dyn->len = len;
+    dyn->type = PERF_RECORD_KSYMBOL_TYPE_UNKNOWN;
+    strcpy(dyn->name, name);
+    if (module) {
+        dyn->sym.module = dyn->name + name_len;
+        strcpy(dyn->name + name_len, module);
+    }
+    list_add(&dyn->link, &ksyms->ksym_dyn_list);
+}
+
+void ksyms__del_dyn(struct ksyms *ksyms, unsigned long addr, unsigned int len)
 {
     struct ksym_dyn *dyn;
 
-    if (ksymbol->flags & PERF_RECORD_KSYMBOL_FLAGS_UNREGISTER) {
-        list_for_each_entry(dyn, &ksyms->ksym_dyn_list, link) {
-            if (ksymbol->addr == dyn->sym.addr &&
-                ksymbol->len == dyn->len) {
-                list_del(&dyn->link);
-                free(dyn);
-                break;
-            }
+    if (!ksyms)
+        return;
+    list_for_each_entry(dyn, &ksyms->ksym_dyn_list, link) {
+        if (dyn->sym.addr == addr && dyn->len == (int)len) {
+            list_del(&dyn->link);
+            free(dyn);
+            break;
         }
-    } else {
-        int name_len = strlen(ksymbol->name);
-        dyn = malloc(sizeof(*dyn) + name_len + 1);
-        dyn->sym.name = dyn->name;
-        dyn->sym.module = NULL;
-        dyn->sym.addr = ksymbol->addr;
-        dyn->len = ksymbol->len;
-        dyn->type = ksymbol->ksym_type; // PERF_RECORD_KSYMBOL_TYPE_*
-        strcpy(dyn->name, ksymbol->name);
-        list_add(&dyn->link, &ksyms->ksym_dyn_list);
     }
+}
+
+void ksym__register_unregister(struct ksyms *ksyms, struct perf_record_ksymbol *ksymbol)
+{
+    if (ksymbol->flags & PERF_RECORD_KSYMBOL_FLAGS_UNREGISTER)
+        ksyms__del_dyn(ksyms, ksymbol->addr, ksymbol->len);
+    else
+        ksyms__add_dyn(ksyms, ksymbol->addr, ksymbol->len, ksymbol->name, NULL);
 }
 
 /*

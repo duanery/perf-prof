@@ -26,6 +26,14 @@ const struct ksym *ksyms__get_symbol(const struct ksyms *ksyms,
 				     const char *name,
 				     const char *module);
 void ksym__register_unregister(struct ksyms *ksyms, struct perf_record_ksymbol *ksymbol);
+/*
+ * Symbols outside /proc/kallsyms, looked up before the loaded ones and
+ * covering [addr, addr + len]. @module is shown as the dso, NULL for the core
+ * kernel. Adding to a NULL @ksyms is a no-op.
+ */
+void ksyms__add_dyn(struct ksyms *ksyms, unsigned long addr, unsigned int len,
+                    const char *name, const char *module);
+void ksyms__del_dyn(struct ksyms *ksyms, unsigned long addr, unsigned int len);
 
 
 struct sym {
