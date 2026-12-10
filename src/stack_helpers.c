@@ -83,14 +83,14 @@ static int task_exit_free_syms(struct comm_notify *notify, int pid, int state, u
  * the loaded symbols, where ksyms__map_addr() looks before the static ones.
  * Nothing if they are not loaded: no one resolves kernel addresses then, and
  * the first ksyms__load() reads /proc/kallsyms after the program, which has it.
- * Removed by ksyms_del_dyn() when the program goes, its address can be reused.
+ * Removed by global_ksyms_del_dyn() when the program goes, its address can be reused.
  */
-void ksyms_add_dyn(unsigned long addr, unsigned int len, const char *name, const char *module)
+void global_ksyms_add_dyn(unsigned long addr, unsigned int len, const char *name, const char *module)
 {
     ksyms__add_dyn(ctx.ksyms, addr, len, name, module);
 }
 
-void ksyms_del_dyn(unsigned long addr, unsigned int len)
+void global_ksyms_del_dyn(unsigned long addr, unsigned int len)
 {
     ksyms__del_dyn(ctx.ksyms, addr, len);
 }
@@ -176,14 +176,14 @@ char *function_resolver(void *priv, unsigned long long *addrp, char **modp)
     return NULL;
 }
 
-struct ksyms *ksyms_get(void)
+struct ksyms *global_ksyms_get(void)
 {
     if (global_syms_ref(true, false, false) == 0)
         return ctx.ksyms;
     return NULL;
 }
 
-void ksyms_put(void)
+void global_ksyms_put(void)
 {
     global_syms_unref(true, false, false);
 }

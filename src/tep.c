@@ -1026,10 +1026,10 @@ static int tp_kprobe_uprobe(struct tp *tp, enum event_head_kind kind, char *body
         /* Verify the target function exists in /proc/kallsyms.
          * ksyms is pinned here (via ksyms_get) so a burst of kprobes
          * in a single -e reuses one parsed symbol table. The matching
-         * ksyms_put() is issued at tp_list_new() exit, keyed on
+         * global_ksyms_put() is issued at tp_list_new() exit, keyed on
          * tp->kprobe_func being non-NULL — mirroring the uprobe_path
          * pin/unpin pattern. */
-        ksyms = ksyms_get();
+        ksyms = global_ksyms_get();
         if (!ksyms) {
             fprintf(stderr, "%s: cannot load /proc/kallsyms to verify '%s'\n",
                     is_ret ? "kretprobe" : "kprobe", fn);
@@ -1045,7 +1045,7 @@ static int tp_kprobe_uprobe(struct tp *tp, enum event_head_kind kind, char *body
             else
                 fprintf(stderr, "%s: symbol '%s' not found in /proc/kallsyms\n",
                         is_ret ? "kretprobe" : "kprobe", fn);
-            ksyms_put();
+            global_ksyms_put();
             if (first_colon)
                 *first_colon = ':';
             return -1;
@@ -1551,7 +1551,7 @@ struct tp_list *tp_list_new(struct prof_dev *dev, char *event_str)
         if (tp_list->tp[i].uprobe_path)
             syms__file_unpin(tp_list->tp[i].uprobe_path);
         if (tp_list->tp[i].kprobe_func)
-            ksyms_put();
+            global_ksyms_put();
     }
 
     tep__unref();
@@ -1562,7 +1562,7 @@ err_out:
         if (tp_list->tp[i].uprobe_path)
             syms__file_unpin(tp_list->tp[i].uprobe_path);
         if (tp_list->tp[i].kprobe_func)
-            ksyms_put();
+            global_ksyms_put();
     }
     tep__unref();
     tp_list_free(tp_list);
@@ -2063,12 +2063,12 @@ err_return:
 
 static void tp_bpf_ksyms_add(void *priv, unsigned long long addr, unsigned int len, const char *name)
 {
-    ksyms_add_dyn(addr, len, name, "bpf");
+    global_ksyms_add_dyn(addr, len, name, "bpf");
 }
 
 static void tp_bpf_ksyms_del(void *priv, unsigned long long addr, unsigned int len, const char *name)
 {
-    ksyms_del_dyn(addr, len);
+    global_ksyms_del_dyn(addr, len);
 }
 
 int tp_bpf_start(struct tp *tp)
