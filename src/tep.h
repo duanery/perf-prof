@@ -96,9 +96,13 @@ struct tp {
     struct expr_prog *mem_size_prog;
     const char *mem_size;
 
-    // num-dist profiler
+    // agg profiler
     struct expr_prog *num_prog;
     const char *num;
+    // the value of the group: a number, or a string if groupby_prog->ret_string.
+    struct expr_prog *groupby_prog;
+    const char *groupby;
+    const char *orderby;
 
     // multi-trace profiler
     // unsigned long tp_get_key(struct tp *tp, ...)
