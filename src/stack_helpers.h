@@ -10,6 +10,15 @@ char *function_resolver(void *priv, unsigned long long *addrp, char **modp);
 struct ksyms;
 struct ksyms *ksyms_get(void);
 void ksyms_put(void);
+/*
+ * A kernel symbol that is not in the /proc/kallsyms ksyms__load() read, e.g.
+ * the JITed functions of a BPF program loaded while running: looked up before
+ * the loaded symbols, over [addr, addr + len], with @module as the dso (NULL
+ * for the core kernel). No-op if the symbols are not loaded; remove it with
+ * ksyms_del_dyn() before its address can be reused.
+ */
+void ksyms_add_dyn(unsigned long addr, unsigned int len, const char *name, const char *module);
+void ksyms_del_dyn(unsigned long addr, unsigned int len);
 
 struct callchain {
     __u64   nr;
