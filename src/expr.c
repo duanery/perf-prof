@@ -645,6 +645,8 @@ struct expr_prog *expr_compile_flags(char *expr_str, struct global_var_declare *
     } else
         goto err_return;
 
+    prog->ret_string = is_char_ptr(ty);
+
     nr_insn = e - le + 1;
 
     prog->symtab = realloc(symtab, n_syms*sizeof(*symtab));

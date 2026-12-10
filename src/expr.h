@@ -51,6 +51,12 @@ struct expr_prog {
     long *insn;
     int nr_insn;
     int debug;
+    /*
+     * The value of the expression is a `char *': a char array field, a string
+     * literal, or a library function returning one, e.g. ksymbol(). Lets a
+     * consumer take expr_run()'s value as a string instead of a number.
+     */
+    bool ret_string;
 };
 
 struct global_var_declare {
