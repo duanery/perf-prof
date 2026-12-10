@@ -24,6 +24,9 @@ struct letency_entry {
     struct latency_node *node;
     u64 instance;
     u64 key;
+    // latency_dist_print_cmp()
+    latency_node_cmp cmp;
+    void *opaque;
 };
 
 static int latency_stat_node_cmp(struct rb_node *rbn, const void *entry)
@@ -113,6 +116,22 @@ static int latency_stat__sorted_node_cmp(struct rb_node *rbn, const void *entry)
     }
     return 0;
 
+}
+
+static int latency_stat__cmp_node_cmp(struct rb_node *rbn, const void *entry)
+{
+    struct latency_node *n = rb_entry(rbn, struct latency_node, rbnode);
+    const struct letency_entry *en = entry;
+    const struct latency_node *e = en->node;
+    int rc = en->cmp(en->opaque, n, e);
+
+    if (rc)
+        return rc;
+    if (n->instance != e->instance)
+        return n->instance > e->instance ? 1 : -1;
+    if (n->key != e->key)
+        return n->key > e->key ? 1 : -1;
+    return 0;
 }
 
 static struct rb_node *latency_stat__sorted_node_new(struct rblist *rlist, const void *new_entry)
@@ -244,11 +263,12 @@ void latency_dist_print(struct latency_dist *dist, print_node printnode, void *o
     }
 }
 
-void latency_dist_print_sorted(struct latency_dist *dist, print_node printnode, void *opaque)
+static void __latency_dist_print_sorted(struct latency_dist *dist, struct letency_entry *entry,
+                                        int (*sorted_cmp)(struct rb_node *rbn, const void *entry),
+                                        print_node printnode, void *opaque)
 {
     struct rb_node *node = NULL, *next = NULL, *rbn;
     struct latency_node *ln = NULL;
-    struct letency_entry entry = {dist,};
     struct rblist sorted;
 
     if (!dist)
@@ -257,17 +277,17 @@ void latency_dist_print_sorted(struct latency_dist *dist, print_node printnode, 
         return;
 
     rblist__init(&sorted);
-    sorted.node_cmp = latency_stat__sorted_node_cmp;
+    sorted.node_cmp = sorted_cmp;
     sorted.node_new = latency_stat__sorted_node_new;
     sorted.node_delete = latency_stat_node_delete;
     dist->lat.node_delete = empty; //empty, not really delete
 
-    /* sort, remove from `ctx.exit_reason_stat', add to `sorted'. */
+    /* sort, remove from `dist->lat', add to `sorted'. */
     do {
         rbn = rblist__entry(&dist->lat, 0);
-        entry.node = rb_entry(rbn, struct latency_node, rbnode);
+        entry->node = rb_entry(rbn, struct latency_node, rbnode);
         rblist__remove_node(&dist->lat, rbn);
-        rblist__add_node(&sorted, &entry);
+        rblist__add_node(&sorted, entry);
     } while (!rblist__empty(&dist->lat));
 
     for (node = rb_first_cached(&sorted.entries); node;
@@ -280,6 +300,23 @@ void latency_dist_print_sorted(struct latency_dist *dist, print_node printnode, 
     }
 
     dist->lat.node_delete = latency_stat_node_delete;
+}
+
+void latency_dist_print_sorted(struct latency_dist *dist, print_node printnode, void *opaque)
+{
+    struct letency_entry entry = {dist,};
+
+    __latency_dist_print_sorted(dist, &entry, latency_stat__sorted_node_cmp, printnode, opaque);
+}
+
+void latency_dist_print_cmp(struct latency_dist *dist, latency_node_cmp cmp,
+                            print_node printnode, void *opaque)
+{
+    struct letency_entry entry = {dist,};
+
+    entry.cmp = cmp;
+    entry.opaque = opaque;
+    __latency_dist_print_sorted(dist, &entry, latency_stat__cmp_node_cmp, printnode, opaque);
 }
 
 struct latency_node *latency_dist_find(struct latency_dist *dist, u64 instance, u64 key)
