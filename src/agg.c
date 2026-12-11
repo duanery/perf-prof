@@ -3,7 +3,7 @@
  * agg: aggregate a number of events, grouped by a number or a string.
  *
  *   SELECT agg(num), groupby FROM event WHERE filter
- *   GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT --limit
+ *   GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT --limit
  *
  * agg(num): count(num), sum(num), min(num), avg(num), p50(num), p95(num), p99(num), max(num)
  */
@@ -46,7 +46,8 @@ static const struct {
 
 struct agg_event {
     struct tp *tp;
-    enum agg_func orderby;
+    enum agg_func orderby;      // NR_AGG: by the group
+    bool asc;
     struct expr_prog *having;   // over struct agg_values
     int width[NR_AGG];  // of the column, wider for the unit
 };
@@ -61,8 +62,13 @@ struct agg_quantile {
 };
 
 // The variables of having=EXPR: count, sum, ..., max of a group.
+// and group, the value of groupby: a number, or a string truncated to 255 bytes.
 struct agg_values {
     u64 v[NR_AGG];
+    union {
+        long group;
+        char str[256];
+    };
 };
 
 struct agg_ctx {
@@ -98,28 +104,61 @@ struct sample_type_raw {
     } __packed raw;
 };
 
-static int agg_orderby(struct tp *tp, enum agg_func *orderby)
+/*
+ * orderby FUNC|group [asc|desc]
+ *
+ * Dflt: sum desc. Without a direction, the aggregates are descending, for
+ * the top groups, and the group is ascending, a histogram of its values.
+ */
+static int agg_orderby(struct tp *tp, struct agg_event *ev)
 {
-    int i;
+    char by[16], dir[16], extra[2];
+    int i, n;
 
-    if (!tp->orderby) {
-        *orderby = AGG_SUM;
+    ev->orderby = AGG_SUM;
+    ev->asc = false;
+    if (!tp->orderby)
         return 0;
-    }
-    for (i = 0; i < NR_AGG; i++) {
-        if (strcmp(tp->orderby, agg_funcs[i].name) == 0) {
-            *orderby = i;
-            return 0;
+
+    n = sscanf(tp->orderby, "%15s %15s %1s", by, dir, extra);
+    if (n < 1 || n > 2)
+        goto err;
+
+    if (strcmp(by, "group") == 0) {
+        if (!tp->groupby_prog) {
+            fprintf(stderr, "%s:%s: orderby %s: group needs groupby\n", tp->sys, tp->name, tp->orderby);
+            return -1;
         }
+        ev->orderby = NR_AGG;
+        ev->asc = true;
+    } else {
+        for (i = 0; i < NR_AGG; i++)
+            if (strcmp(by, agg_funcs[i].name) == 0)
+                break;
+        if (i == NR_AGG)
+            goto err;
+        ev->orderby = i;
     }
-    fprintf(stderr, "%s:%s: orderby=%s: not one of count|sum|min|avg|p50|p95|p99|max\n",
+
+    if (n == 2) {
+        if (strcasecmp(dir, "asc") == 0)
+            ev->asc = true;
+        else if (strcasecmp(dir, "desc") == 0)
+            ev->asc = false;
+        else
+            goto err;
+    }
+    return 0;
+
+err:
+    fprintf(stderr, "%s:%s: orderby %s: not count|sum|min|avg|p50|p95|p99|max|group [asc|desc]\n",
                     tp->sys, tp->name, tp->orderby);
     return -1;
 }
 
 static struct expr_prog *agg_having(struct tp *tp)
 {
-    struct global_var_declare declare[NR_AGG + 1] = {};
+    struct global_var_declare declare[NR_AGG + 2] = {};
     struct expr_prog *prog;
     int i;
 
@@ -128,6 +167,17 @@ static struct expr_prog *agg_having(struct tp *tp)
         declare[i].offset = offsetof(struct agg_values, v[i]);
         declare[i].size = declare[i].elementsize = sizeof(u64);
         declare[i].is_unsigned = true;
+    }
+    // Without groupby, group is undefined.
+    if (tp->groupby_prog) {
+        declare[i].name = "group";
+        declare[i].offset = offsetof(struct agg_values, group);
+        if (tp->groupby_prog->ret_string) {
+            // char group[256], e.g. strncmp(group, "kworker", 7) == 0
+            declare[i].size = sizeof(((struct agg_values *)0)->str);
+            declare[i].elementsize = 1;
+        } else
+            declare[i].size = declare[i].elementsize = sizeof(long);
     }
     // Not a sample: _cpu and _pid are undefined.
     prog = expr_compile_flags((char *)tp->having, declare, EXPR_F_NO_SAMPLE_GLO);
@@ -179,7 +229,7 @@ static int monitor_ctx_init(struct prof_dev *dev)
             fprintf(stderr, "%s:%s: the stack attribute is not supported\n", tp->sys, tp->name);
             goto failed;
         }
-        if (agg_orderby(tp, &ev->orderby) < 0)
+        if (agg_orderby(tp, ev) < 0)
             goto failed;
         if (tp->having) {
             ev->having = agg_having(tp);
@@ -199,7 +249,7 @@ static int monitor_ctx_init(struct prof_dev *dev)
 
         if (env->verbose)
             printf("name %s id %d filter %s num %s groupby %s having %s orderby %s\n", tp->name,
-                   tp->id, tp->filter, tp->num, tp->groupby, tp->having, agg_funcs[ev->orderby].name);
+                   tp->id, tp->filter, tp->num, tp->groupby, tp->having, tp->orderby);
     }
 
     return 0;
@@ -301,23 +351,35 @@ static u64 agg_value(const struct latency_node *node, enum agg_func func)
     }
 }
 
-// Events in the order of -e, the groups of an event by its orderby, descending.
+static const char *agg_orderby_name(struct agg_event *ev)
+{
+    return ev->orderby == NR_AGG ? "group" : agg_funcs[ev->orderby].name;
+}
+
+// Events in the order of -e, the groups of an event by its orderby.
 static int agg_cmp(void *opaque, const struct latency_node *a, const struct latency_node *b)
 {
     struct prof_dev *dev = opaque;
     struct agg_ctx *ctx = dev->private;
-    enum agg_func orderby;
-    u64 va, vb;
+    struct agg_event *ev;
+    int cmp;
 
     if (a->instance != b->instance)
         return a->instance < b->instance ? -1 : 1;
 
-    orderby = ctx->events[a->instance].orderby;
-    va = agg_value(a, orderby);
-    vb = agg_value(b, orderby);
-    if (va != vb)
-        return va > vb ? -1 : 1;
-    return 0;
+    ev = &ctx->events[a->instance];
+    if (ev->orderby == NR_AGG) {
+        if (ev->tp->groupby_prog->ret_string)
+            cmp = strcmp((const char *)(unsigned long)a->key, (const char *)(unsigned long)b->key);
+        else
+            cmp = (long)a->key < (long)b->key ? -1 : (long)a->key > (long)b->key;
+    } else {
+        u64 va = agg_value(a, ev->orderby);
+        u64 vb = agg_value(b, ev->orderby);
+
+        cmp = va < vb ? -1 : va > vb;
+    }
+    return ev->asc ? cmp : -cmp;
 }
 
 /*
@@ -336,7 +398,7 @@ static void agg_print_header(struct prof_dev *dev, struct agg_event *ev)
 
     printf("SELECT agg(%s)", tp->num);
     if (tp->groupby)
-        printf(", %s", tp->groupby);
+        printf(", %s AS group", tp->groupby);
     // The event name, without sys, as the table names of sql.
     printf(" FROM %s", tp->name);
     if (tp->filter && tp->filter[0])
@@ -346,7 +408,7 @@ static void agg_print_header(struct prof_dev *dev, struct agg_event *ev)
     if (tp->having)
         printf(" HAVING %s", tp->having);
     if (tp->groupby) {
-        printf(" ORDER BY %s DESC", agg_funcs[ev->orderby].name);
+        printf(" ORDER BY %s %s", agg_orderby_name(ev), ev->asc ? "ASC" : "DESC");
         if (env->limit)
             printf(" LIMIT %d", env->limit);
     }
@@ -458,7 +520,16 @@ static void agg_print_node(void *opaque, struct latency_node *node)
         values.v[i] = agg_value(node, i);
     // HAVING before LIMIT: the first N groups that have it.
     if (ev->having) {
-        if (expr_load_data(ev->having, &values, sizeof(values)) < 0 ||
+        int size = offsetof(struct agg_values, group);
+
+        if (tp->groupby_prog && tp->groupby_prog->ret_string) {
+            snprintf(values.str, sizeof(values.str), "%s", (const char *)(unsigned long)node->key);
+            size = sizeof(values);
+        } else if (tp->groupby_prog) {
+            values.group = (long)node->key;
+            size += sizeof(values.group);
+        }
+        if (expr_load_data(ev->having, &values, size) < 0 ||
             !expr_run(ev->having))
             return;
     }
@@ -591,20 +662,23 @@ static const char *agg_desc[] = PROFILER_DESC("agg",
     "    Group the events, and aggregate a number of each group, like SQL:",
     "",
     "        SELECT agg(num), groupby FROM EVENT WHERE filter",
-    "        GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N",
+    "        GROUP BY groupby HAVING having ORDER BY orderby LIMIT N",
     "",
     "    agg(num) stands for count(num), sum(num), min(num), avg(num), p50(num),",
     "    p95(num), p99(num) and max(num), the columns of the output. Each event",
     "    is printed as this SQL, followed by the table of its groups.",
     "",
-    "    ATTR of each event:",
+    "    ATTR of each event, groupby, orderby and having take a space or '=':",
     "        num=EXPR      The number to aggregate. Required.",
-    "        groupby=EXPR  Group by a number, or by a string if EXPR is a char *,",
+    "        groupby EXPR  Group by a number, or by a string if EXPR is a char *,",
     "                      e.g. comm, ksymbol(call_site). Dflt: one group.",
-    "        orderby=FUNC  Sort the groups by count|sum|min|avg|p50|p95|p99|max,",
-    "                      descending. Dflt: sum.",
-    "        having=EXPR   Print the groups whose count, sum, min, avg, p50, p95,",
-    "                      p99 and max make EXPR true, e.g. count>10&&p99>1000.",
+    "        orderby FUNC [asc|desc]",
+    "                      Sort the groups by FUNC: count|sum|min|avg|p50|p95|",
+    "                      p99|max, desc if no direction, or by group, the value",
+    "                      of groupby, asc if no direction. Dflt: sum desc.",
+    "        having EXPR   Print the groups whose count, sum, min, avg, p50, p95,",
+    "                      p99, max and group make EXPR true, e.g. count>10&&",
+    "                      p99>1000, group>=10, strncmp(group,\"kworker\",7)==0.",
     "        alias=str     The unit of num, shown in the titles: sum(str), ...",
     "",
     "    --limit N prints the first N groups of each event. The groups are printed",
@@ -619,7 +693,8 @@ static const char *agg_desc[] = PROFILER_DESC("agg",
     "    "PROGRAME" agg -e sched:sched_stat_runtime//num=runtime/ -C 0 -i 1000",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=\"runtime/1000\"/alias=us/' -C 0 -i 1000",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/orderby=p99/' -i 1000 --limit 10",
-    "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/having=count>100/' -i 1000",
+    "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby comm/having count>100/' -i 1000",
+    "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby \"runtime/1000000\"/orderby group/' -i 1000",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/' -i 1000 --limit 10 --json",
     "    "PROGRAME" agg -e 'kmem:kmalloc//num=bytes_alloc/groupby=ksymbol(call_site)/orderby=count/' -i 1000 --limit 10",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=pid/,sched:sched_stat_wait//num=delay/groupby=pid/' -i 1000");
