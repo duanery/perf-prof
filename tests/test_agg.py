@@ -176,6 +176,57 @@ def test_agg_multiple_events(runtime, memleak_check):
             '-i', '1000', '--limit', '5'], runtime, memleak_check)
 
 #
+# having=EXPR over the aggregates of a group.
+#
+def test_agg_having(runtime, memleak_check):
+    prof = PerfProf(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/groupby=pid/having=count>=3&&p99>1000/',
+                     '-i', '1000'])
+    sql = False
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std != PerfProf.STDOUT:
+            continue
+        fields = line.split()
+        if fields[:1] == ['SELECT']:
+            assert line.strip() == 'SELECT agg(runtime), pid FROM sched_stat_runtime ' \
+                                   'GROUP BY pid HAVING count>=3&&p99>1000 ORDER BY sum DESC', line
+            sql = True
+        elif is_row(fields):
+            assert int(fields[FUNCS.index('count')]) >= 3, line
+            assert int(fields[FUNCS.index('p99')]) > 1000, line
+    if not memleak_check:
+        assert sql
+
+def test_agg_having_limit(runtime, memleak_check):
+    # HAVING before LIMIT: the first 2 groups that have count>=2.
+    prof = PerfProf(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/groupby=pid/having=count>=2/orderby=min/',
+                     '-i', '1000', '--limit', '2'])
+    nr = 0
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std != PerfProf.STDOUT:
+            continue
+        fields = line.split()
+        if fields[:1] == ['count']:
+            nr = 0
+        elif is_row(fields):
+            nr += 1
+            assert nr <= 2, line
+            assert int(fields[0]) >= 2, line
+
+def test_agg_having_no_groupby(runtime, memleak_check):
+    # The single group of the event.
+    prof = PerfProf(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/having=count>0/', '-i', '1000'])
+    sql = False
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std == PerfProf.STDOUT and line.startswith('SELECT'):
+            assert line.strip() == 'SELECT agg(runtime) FROM sched_stat_runtime HAVING count>0', line
+            sql = True
+    if not memleak_check:
+        assert sql
+
+#
 # Errors.
 #
 def test_agg_no_num():
@@ -189,3 +240,12 @@ def test_agg_bad_orderby():
 
 def test_agg_no_stack():
     expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/stack/'], 'the stack attribute is not supported')
+
+def test_agg_having_field():
+    # The fields of the event are for the filter, the WHERE.
+    expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/groupby=pid/having=runtime>1/'],
+                 'having=runtime>1: failed to compile')
+
+def test_agg_having_cpu():
+    expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/groupby=pid/having=_cpu>1/'],
+                 'having=_cpu>1: failed to compile')
