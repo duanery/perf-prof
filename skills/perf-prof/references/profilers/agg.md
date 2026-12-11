@@ -20,7 +20,7 @@
 
 ## 基础用法
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][having=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][having=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
 ```
 
 等价的 SQL：
@@ -40,6 +40,7 @@ GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
 ### PROFILER OPTION
 - `-e, --event <EVENT,...>`: 事件选择器，多个事件用','分隔，每个事件各自聚合、各自输出
 - `--limit <N>`: 每个事件只输出排序后的前N组
+- `--json`: 每个分组输出一行 JSON（JSON Lines），键为 `time`、`event`、分组（键名是 `groupby=` 的表达式）、`count`…`max`、`unit`（有 `alias=` 时），便于 jq/脚本处理
 
 ### 事件属性
 - `/num=EXPR/`: 要聚合的数值，**必填**。可在表达式里换算单位，如 `num=runtime/1000`
@@ -87,6 +88,9 @@ perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/orderby=p99
 
 # 只看次数超过100、p99 超过 1ms 的进程
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/having=count>100&&p99>1000000/orderby=p99/' -i 1000
+
+# JSON 输出，交给 jq：每个进程的 p99
+perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/' -i 1000 --limit 10 --json | jq -r '[.comm, .p99] | @tsv'
 
 # 按 CPU 分组
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=_cpu/' -C 0-3 -i 1000

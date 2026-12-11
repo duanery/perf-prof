@@ -16,7 +16,7 @@
 ## 基础用法
 
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][having=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][having=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
 ```
 
 对应的 SQL：
@@ -61,6 +61,7 @@ GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
 
 - `-i, --interval <ms>`：每个周期输出一次并清零；不指定时只在退出时输出一次。
 - `--limit <N>`：每个事件只输出排序后的前 N 组。有 `having` 时是满足 `having` 的前 N 组。
+- `--json`：以 JSON 输出，见下文"JSON 输出"。
 - `-C`、`-p`、`-t`、`--cgroups` 等公共选项照常使用。
 
 ### 多个事件
@@ -90,6 +91,26 @@ SELECT agg(delay), comm FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIM
 - 分位数是 tdigest 的估算值，样本少时接近原值，样本多时有误差。
 - 表达式出错时，数值记为 0，字符串分组记为 `Error`。
 
+### JSON 输出
+
+`--json` 不输出 SQL 行和表格，改为每个分组一行 JSON 对象（JSON Lines），`having` 与 `--limit` 照常生效：
+
+```
+$ perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=comm/alias=us/,kmem:kmalloc//num=bytes_alloc/groupby=ksymbol(call_site)/' --limit 1 -i 1000 --json
+{"time":"2026-12-11 10:47:52.763356","event":"sched_stat_runtime","comm":"cpptools-srv2","count":375,"sum":15714,"min":6,"avg":41,"p50":31,"p95":83,"p99":436,"max":1001,"unit":"us"}
+{"time":"2026-12-11 10:47:52.763356","event":"kmalloc","ksymbol(call_site)":"single_open","count":605,"sum":19360,"min":32,"avg":32,"p50":32,"p95":32,"p99":32,"max":32}
+```
+
+| 键 | 含义 |
+|----|------|
+| `time` | 本周期的输出时间，同一周期的所有分组相同 |
+| `event` | 事件名，即 SQL 的 `FROM` |
+| `groupby` 表达式 | 分组值，键名就是 `groupby=` 的表达式（同表头）；字符串或有符号整数。不写 `groupby=` 时没有这个键 |
+| `count` … `max` | 8 个聚合值 |
+| `unit` | `alias=` 的单位，没写时没有这个键 |
+
+例如用 jq 取每个进程的 p99：`perf-prof agg ... --json | jq -r '[.comm, .p99] | @tsv'`。
+
 ## 示例
 
 ```bash
@@ -104,6 +125,9 @@ perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/orderby=p99
 
 # 只看次数超过 100、p99 超过 1ms 的进程，按 p99 排序
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/having=count>100&&p99>1000000/orderby=p99/' -i 1000
+
+# JSON 输出，交给 jq 或脚本
+perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/' -i 1000 --limit 10 --json
 
 # 单位换算，alias 给出单位：表头为 count sum(us) min(us) ... max(us)
 perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=pid/alias=us/' -i 1000
