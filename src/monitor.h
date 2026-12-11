@@ -59,6 +59,7 @@ int main_epoll_del(int fd);
 void help(void);
 
 int get_present_cpus(void);
+char *time_str(char *buf, size_t size);
 void print_time(FILE *fp);
 int get_tsc_khz(void);
 

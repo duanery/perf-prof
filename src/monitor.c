@@ -1809,7 +1809,8 @@ static int workload_start(struct workload *workload)
     return 0;
 }
 
-void print_time(FILE *fp)
+// The current time, "%Y-%m-%d %H:%M:%S.usec", as print_time() prints.
+char *time_str(char *buf, size_t size)
 {
     char timebuff[64];
     struct timeval tv;
@@ -1819,7 +1820,15 @@ void print_time(FILE *fp)
     result = localtime(&tv.tv_sec);
     daylight_active = result->tm_isdst;
     strftime(timebuff, sizeof(timebuff), "%Y-%m-%d %H:%M:%S", result);
-    fprintf(fp, "%s.%06u ", timebuff, (unsigned int)tv.tv_usec);
+    snprintf(buf, size, "%s.%06u", timebuff, (unsigned int)tv.tv_usec);
+    return buf;
+}
+
+void print_time(FILE *fp)
+{
+    char buf[80];
+
+    fprintf(fp, "%s ", time_str(buf, sizeof(buf)));
 }
 
 static inline void print_lost_events(struct prof_dev *dev)
