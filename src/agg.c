@@ -3,7 +3,7 @@
  * agg: aggregate a number of events, grouped by a number or a string.
  *
  *   SELECT agg(num), groupby FROM event WHERE filter
- *   GROUP BY groupby ORDER BY orderby DESC LIMIT --limit
+ *   GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT --limit
  *
  * agg(num): count(num), sum(num), min(num), avg(num), p50(num), p95(num), p99(num), max(num)
  */
@@ -15,6 +15,7 @@
 #include <monitor.h>
 #include <tep.h>
 #include <latency_helpers.h>
+#include <expr.h>
 
 enum agg_func {
     AGG_COUNT,
@@ -46,6 +47,7 @@ static const struct {
 struct agg_event {
     struct tp *tp;
     enum agg_func orderby;
+    struct expr_prog *having;   // over struct agg_values
     int width[NR_AGG];  // of the column, wider for the unit
 };
 
@@ -56,6 +58,11 @@ struct agg_event {
 struct agg_quantile {
     bool done;
     u64 q[AGG_P99 - AGG_P50 + 1];
+};
+
+// The variables of having=EXPR: count, sum, ..., max of a group.
+struct agg_values {
+    u64 v[NR_AGG];
 };
 
 struct agg_ctx {
@@ -109,6 +116,26 @@ static int agg_orderby(struct tp *tp, enum agg_func *orderby)
     return -1;
 }
 
+static struct expr_prog *agg_having(struct tp *tp)
+{
+    struct global_var_declare declare[NR_AGG + 1] = {};
+    struct expr_prog *prog;
+    int i;
+
+    for (i = 0; i < NR_AGG; i++) {
+        declare[i].name = agg_funcs[i].name;
+        declare[i].offset = offsetof(struct agg_values, v[i]);
+        declare[i].size = declare[i].elementsize = sizeof(u64);
+        declare[i].is_unsigned = true;
+    }
+    // Not a sample: _cpu and _pid are undefined.
+    prog = expr_compile_flags((char *)tp->having, declare, EXPR_F_NO_SAMPLE_GLO);
+    if (!prog)
+        fprintf(stderr, "%s:%s: having=%s: failed to compile\n",
+                        tp->sys, tp->name, tp->having);
+    return prog;
+}
+
 static void monitor_ctx_exit(struct prof_dev *dev);
 static int monitor_ctx_init(struct prof_dev *dev)
 {
@@ -153,6 +180,11 @@ static int monitor_ctx_init(struct prof_dev *dev)
         }
         if (agg_orderby(tp, &ev->orderby) < 0)
             goto failed;
+        if (tp->having) {
+            ev->having = agg_having(tp);
+            if (!ev->having)
+                goto failed;
+        }
 
         ev->tp = tp;
         for (j = 0; j < NR_AGG; j++) {
@@ -165,8 +197,8 @@ static int monitor_ctx_init(struct prof_dev *dev)
         }
 
         if (env->verbose)
-            printf("name %s id %d filter %s num %s groupby %s orderby %s\n", tp->name, tp->id,
-                   tp->filter, tp->num, tp->groupby, agg_funcs[ev->orderby].name);
+            printf("name %s id %d filter %s num %s groupby %s having %s orderby %s\n", tp->name,
+                   tp->id, tp->filter, tp->num, tp->groupby, tp->having, agg_funcs[ev->orderby].name);
     }
 
     return 0;
@@ -179,7 +211,13 @@ failed:
 static void monitor_ctx_exit(struct prof_dev *dev)
 {
     struct agg_ctx *ctx = dev->private;
+    int i;
 
+    if (ctx->events) {
+        for (i = 0; i < ctx->tp_list->nr_tp; i++)
+            if (ctx->events[i].having)
+                expr_destroy(ctx->events[i].having);
+    }
     free(ctx->events);
     latency_dist_free(ctx->dist);
     strlist__delete(ctx->strings);
@@ -302,8 +340,12 @@ static void agg_print_header(struct prof_dev *dev, struct agg_event *ev)
     printf(" FROM %s", tp->name);
     if (tp->filter && tp->filter[0])
         printf(" WHERE %s", tp->filter);
+    if (tp->groupby)
+        printf(" GROUP BY %s", tp->groupby);
+    if (tp->having)
+        printf(" HAVING %s", tp->having);
     if (tp->groupby) {
-        printf(" GROUP BY %s ORDER BY %s DESC", tp->groupby, agg_funcs[ev->orderby].name);
+        printf(" ORDER BY %s DESC", agg_funcs[ev->orderby].name);
         if (env->limit)
             printf(" LIMIT %d", env->limit);
     }
@@ -340,6 +382,7 @@ static void agg_print_node(void *opaque, struct latency_node *node)
     struct agg_ctx *ctx = dev->private;
     struct agg_event *ev = &ctx->events[node->instance];
     struct tp *tp = ev->tp;
+    struct agg_values values;
     int i;
 
     if (node->instance != ctx->instance) {
@@ -353,10 +396,19 @@ static void agg_print_node(void *opaque, struct latency_node *node)
 
     if (env->limit && ctx->nr_printed >= env->limit)
         return;
+
+    for (i = 0; i < NR_AGG; i++)
+        values.v[i] = agg_value(node, i);
+    // HAVING before LIMIT: the first N groups that have it.
+    if (ev->having) {
+        if (expr_load_data(ev->having, &values, sizeof(values)) < 0 ||
+            !expr_run(ev->having))
+            return;
+    }
     ctx->nr_printed++;
 
     for (i = 0; i < NR_AGG; i++)
-        printf("%s%*lu", i ? " " : "", ev->width[i], agg_value(node, i));
+        printf("%s%*lu", i ? " " : "", ev->width[i], values.v[i]);
     if (tp->groupby_prog) {
         if (tp->groupby_prog->ret_string)
             printf(" %s", (const char *)(unsigned long)node->key);
@@ -446,9 +498,9 @@ static void agg_help(struct help_ctx *hctx)
     for (i = 0; i < hctx->nr_list; i++) {
         struct tp *tp;
         for_each_real_tp(hctx->tp_list[i], tp, j) {
-            printf("%s:%s/%s/num=%s/groupby=%s/orderby=%s/alias=%s/", tp->sys, tp->name,
+            printf("%s:%s/%s/num=%s/groupby=%s/having=%s/orderby=%s/alias=%s/", tp->sys, tp->name,
                    tp->filter&&tp->filter[0]?tp->filter:".", tp->num?:".", tp->groupby?:".",
-                   tp->orderby?:".", tp->alias?:".");
+                   tp->having?:".", tp->orderby?:".", tp->alias?:".");
             if (i != hctx->nr_list - 1 ||
                 j != hctx->tp_list[i]->nr_tp - 1)
                 printf(",");
@@ -474,7 +526,7 @@ static const char *agg_desc[] = PROFILER_DESC("agg",
     "    Group the events, and aggregate a number of each group, like SQL:",
     "",
     "        SELECT agg(num), groupby FROM EVENT WHERE filter",
-    "        GROUP BY groupby ORDER BY orderby DESC LIMIT N",
+    "        GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N",
     "",
     "    agg(num) stands for count(num), sum(num), min(num), avg(num), p50(num),",
     "    p95(num), p99(num) and max(num), the columns of the output. Each event",
@@ -486,6 +538,8 @@ static const char *agg_desc[] = PROFILER_DESC("agg",
     "                      e.g. comm, ksymbol(call_site). Dflt: one group.",
     "        orderby=FUNC  Sort the groups by count|sum|min|avg|p50|p95|p99|max,",
     "                      descending. Dflt: sum.",
+    "        having=EXPR   Print the groups whose count, sum, min, avg, p50, p95,",
+    "                      p99 and max make EXPR true, e.g. count>10&&p99>1000.",
     "        alias=str     The unit of num, shown in the titles: sum(str), ...",
     "",
     "    --limit N prints the first N groups of each event. The groups are printed",
@@ -496,6 +550,7 @@ static const char *agg_desc[] = PROFILER_DESC("agg",
     "    "PROGRAME" agg -e sched:sched_stat_runtime//num=runtime/ -C 0 -i 1000",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=\"runtime/1000\"/alias=us/' -C 0 -i 1000",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/orderby=p99/' -i 1000 --limit 10",
+    "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/having=count>100/' -i 1000",
     "    "PROGRAME" agg -e 'kmem:kmalloc//num=bytes_alloc/groupby=ksymbol(call_site)/orderby=count/' -i 1000 --limit 10",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=pid/,sched:sched_stat_wait//num=delay/groupby=pid/' -i 1000");
 static const char *agg_argv[] = PROFILER_ARGV("agg",
