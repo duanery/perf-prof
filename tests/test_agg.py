@@ -46,7 +46,7 @@ def test_agg_alias_unit(runtime, memleak_check):
             continue
         fields = line.split()
         if fields[:1] == ['SELECT']:
-            assert line.strip() == 'SELECT agg(runtime/1000), pid FROM sched_stat_runtime ' \
+            assert line.strip() == 'SELECT agg(runtime/1000), pid AS group FROM sched_stat_runtime ' \
                                    'GROUP BY pid ORDER BY sum DESC', line
             sql = True
         elif fields[:1] == ['count']:
@@ -117,7 +117,7 @@ def test_agg_groupby_output(runtime, memleak_check):
             continue
         fields = line.split()
         if fields[:1] == ['SELECT']:
-            assert line.strip() == 'SELECT agg(runtime), comm FROM sched_stat_runtime WHERE pid>0 ' \
+            assert line.strip() == 'SELECT agg(runtime), comm AS group FROM sched_stat_runtime WHERE pid>0 ' \
                                    'GROUP BY comm ORDER BY sum DESC LIMIT 5', line
             event = True
         elif fields[:1] == ['count']:
@@ -154,6 +154,77 @@ def test_agg_orderby_sorted(runtime, memleak_check):
     assert values == sorted(values, reverse=True)
 
 #
+# orderby FUNC|group [asc|desc]: check the SQL line and the order of a column.
+# col is an aggregate, or 'group', the last column.
+#
+def check_order(event, sql, col, asc, conv, runtime, memleak_check):
+    prof = PerfProf(['agg', '-e', event, '-i', '1000'])
+    values = []
+    seen = False
+    def check():
+        assert values == sorted(values, reverse=not asc), values
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std != PerfProf.STDOUT:
+            continue
+        fields = line.split()
+        if fields[:1] == ['SELECT']:
+            assert line.strip() == sql, line
+            seen = True
+        elif fields[:1] == ['count']:
+            check()
+            values = []
+        elif is_row(fields):
+            values.append(conv(' '.join(fields[len(FUNCS):]) if col == 'group' else fields[FUNCS.index(col)]))
+    check()
+    if not memleak_check:
+        assert seen
+
+def test_agg_orderby_asc(runtime, memleak_check):
+    check_order('sched:sched_stat_runtime//num=runtime/groupby pid/orderby p99 asc/',
+                'SELECT agg(runtime), pid AS group FROM sched_stat_runtime GROUP BY pid ORDER BY p99 ASC',
+                'p99', True, int, runtime, memleak_check)
+
+def test_agg_orderby_group(runtime, memleak_check):
+    # A histogram of 100us buckets, ascending without a direction.
+    check_order('sched:sched_stat_runtime//num=runtime/groupby "runtime/100000"/orderby group/',
+                'SELECT agg(runtime), runtime/100000 AS group FROM sched_stat_runtime '
+                'GROUP BY runtime/100000 ORDER BY group ASC',
+                'group', True, int, runtime, memleak_check)
+
+def test_agg_orderby_group_desc(runtime, memleak_check):
+    check_order('sched:sched_stat_runtime//num=runtime/groupby=pid/orderby=group desc/',
+                'SELECT agg(runtime), pid AS group FROM sched_stat_runtime GROUP BY pid ORDER BY group DESC',
+                'group', False, int, runtime, memleak_check)
+
+def test_agg_orderby_group_string(runtime, memleak_check):
+    # strcmp() order: compare the bytes.
+    check_order('sched:sched_stat_runtime//num=runtime/groupby comm/orderby group/',
+                'SELECT agg(runtime), comm AS group FROM sched_stat_runtime GROUP BY comm ORDER BY group ASC',
+                'group', True, lambda s: s.encode(), runtime, memleak_check)
+
+#
+# groupby, orderby and having take a space for '='. A '=' in the value stays.
+#
+def test_agg_clause_space(runtime, memleak_check):
+    prof = PerfProf(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/groupby pid/having count==1/orderby max/',
+                     '-i', '1000'])
+    sql = False
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std != PerfProf.STDOUT:
+            continue
+        fields = line.split()
+        if fields[:1] == ['SELECT']:
+            assert line.strip() == 'SELECT agg(runtime), pid AS group FROM sched_stat_runtime ' \
+                                   'GROUP BY pid HAVING count==1 ORDER BY max DESC', line
+            sql = True
+        elif is_row(fields):
+            assert fields[0] == '1', line
+    if not memleak_check:
+        assert sql
+
+#
 # --limit N: the first N groups of each event.
 #
 def test_agg_limit(runtime, memleak_check):
@@ -188,7 +259,7 @@ def test_agg_having(runtime, memleak_check):
             continue
         fields = line.split()
         if fields[:1] == ['SELECT']:
-            assert line.strip() == 'SELECT agg(runtime), pid FROM sched_stat_runtime ' \
+            assert line.strip() == 'SELECT agg(runtime), pid AS group FROM sched_stat_runtime ' \
                                    'GROUP BY pid HAVING count>=3&&p99>1000 ORDER BY sum DESC', line
             sql = True
         elif is_row(fields):
@@ -274,10 +345,52 @@ def test_agg_some_event_no_num():
     expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/,sched:sched_switch'], 'Each event needs num=EXPR')
 
 def test_agg_bad_orderby():
-    expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/orderby=p90/'], 'orderby=p90: not one of')
+    expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/orderby=p90/'], 'orderby p90: not count|sum|min|avg|p50|p95|p99|max|group [asc|desc]')
 
 def test_agg_no_stack():
     expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/stack/'], 'the stack attribute is not supported')
+
+def test_agg_having_group(runtime, memleak_check):
+    # group is the value of groupby: a number, signed, or a string.
+    prof = PerfProf(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/groupby "runtime/100000"/'
+                                  'having group>=1&&group<3/orderby group/',
+                     '-i', '1000'])
+    sql = False
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std != PerfProf.STDOUT:
+            continue
+        fields = line.split()
+        if fields[:1] == ['SELECT']:
+            assert line.strip() == 'SELECT agg(runtime), runtime/100000 AS group FROM sched_stat_runtime ' \
+                                   'GROUP BY runtime/100000 HAVING group>=1&&group<3 ' \
+                                   'ORDER BY group ASC', line
+            sql = True
+        elif is_row(fields):
+            assert 1 <= int(fields[-1]) < 3, line
+    if not memleak_check:
+        assert sql
+
+def test_agg_having_group_string(runtime, memleak_check):
+    # group is a char array of the string, for strncmp() and the like.
+    prof = PerfProf(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/groupby comm/'
+                                  'having strncmp(group,"kworker",7)==0/',
+                     '-i', '1000', '--limit', '5'])
+    rows = 0
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std != PerfProf.STDOUT:
+            continue
+        fields = line.split()
+        if is_row(fields):
+            assert fields[-1].startswith('kworker'), line
+            rows += 1
+    if not memleak_check:
+        assert rows
+
+def test_agg_having_group_no_groupby():
+    expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/having group>1/'],
+                 'having=group>1: failed to compile')
 
 def test_agg_having_field():
     # The fields of the event are for the filter, the WHERE.
@@ -287,3 +400,14 @@ def test_agg_having_field():
 def test_agg_having_cpu():
     expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/groupby=pid/having=_cpu>1/'],
                  'having=_cpu>1: failed to compile')
+
+def test_agg_orderby_group_no_groupby():
+    expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/orderby group/'], 'group needs groupby')
+
+def test_agg_orderby_bad_direction():
+    expect_error(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/groupby pid/orderby sum up/'],
+                 'orderby sum up: not count|sum|min|avg|p50|p95|p99|max|group [asc|desc]')
+
+def test_agg_num_no_space():
+    # num takes '=' only.
+    expect_error(['agg', '-e', 'sched:sched_stat_runtime//num runtime/'], 'Unknown attr')
