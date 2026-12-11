@@ -598,6 +598,7 @@ struct option main_options[] = {
     OPT_BOOL_NONEG  ( 0 ,          "verify", &env.verify,                       "Validate SQL virtual table implementation and indexing integrity"),
     OPT_BOOL_NONEG  ( 0 ,            "comm", &env.comm,                         "Show command names"),
     OPT_INT_NONEG   ( 0 ,           "limit", &env.limit,                  "N",  "agg: Print the first N groups of each event"),
+    OPT_BOOL_NONEG  ( 0 ,            "json", &env.json,                         "Output in JSON, one object per line"),
 
     OPT_END()
 };

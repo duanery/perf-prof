@@ -73,6 +73,7 @@ struct agg_ctx {
     // printing
     int instance;
     int nr_printed;
+    char time[80];  // of the interval, for --json
 };
 
 // PERF_SAMPLE_TID | PERF_SAMPLE_TIME | PERF_SAMPLE_ID | PERF_SAMPLE_CPU | PERF_SAMPLE_PERIOD | PERF_SAMPLE_RAW
@@ -375,6 +376,55 @@ static void agg_print_header(struct prof_dev *dev, struct agg_event *ev)
     printf("\n");
 }
 
+static void agg_print_json_string(const char *s)
+{
+    putchar('"');
+    for (; *s; s++) {
+        unsigned char c = *s;
+
+        if (c == '"' || c == '\\')
+            printf("\\%c", c);
+        else if (c < 0x20)
+            printf("\\u%04x", c);
+        else
+            putchar(c);
+    }
+    putchar('"');
+}
+
+/*
+ * --json: a group per line.
+ * {"time":"2026-12-11 10:33:09.070549","event":"sched_stat_runtime","comm":"sap1009",
+ *  "count":273,"sum":121812,"min":9,"avg":446,"p50":443,"p95":848,"p99":892,"max":894,"unit":"us"}
+ *
+ * The key of the group is groupby=EXPR, as its title in the table.
+ */
+static void agg_print_json(struct agg_ctx *ctx, struct agg_event *ev, struct latency_node *node,
+                           struct agg_values *values)
+{
+    struct tp *tp = ev->tp;
+    int i;
+
+    printf("{\"time\":\"%s\",\"event\":", ctx->time);
+    agg_print_json_string(tp->name);
+    if (tp->groupby_prog) {
+        putchar(',');
+        agg_print_json_string(tp->groupby);
+        putchar(':');
+        if (tp->groupby_prog->ret_string)
+            agg_print_json_string((const char *)(unsigned long)node->key);
+        else
+            printf("%ld", (long)node->key);
+    }
+    for (i = 0; i < NR_AGG; i++)
+        printf(",\"%s\":%lu", agg_funcs[i].name, values->v[i]);
+    if (tp->alias) {
+        printf(",\"unit\":");
+        agg_print_json_string(tp->alias);
+    }
+    printf("}\n");
+}
+
 static void agg_print_node(void *opaque, struct latency_node *node)
 {
     struct prof_dev *dev = opaque;
@@ -386,12 +436,19 @@ static void agg_print_node(void *opaque, struct latency_node *node)
     int i;
 
     if (node->instance != ctx->instance) {
-        if (ctx->instance < 0)
-            print_time(stdout);
-        printf("\n");
+        bool first = ctx->instance < 0;
+
         ctx->instance = node->instance;
         ctx->nr_printed = 0;
-        agg_print_header(dev, ev);
+        if (env->json) {
+            if (first)
+                time_str(ctx->time, sizeof(ctx->time));
+        } else {
+            if (first)
+                print_time(stdout);
+            printf("\n");
+            agg_print_header(dev, ev);
+        }
     }
 
     if (env->limit && ctx->nr_printed >= env->limit)
@@ -407,6 +464,10 @@ static void agg_print_node(void *opaque, struct latency_node *node)
     }
     ctx->nr_printed++;
 
+    if (env->json) {
+        agg_print_json(ctx, ev, node, &values);
+        return;
+    }
     for (i = 0; i < NR_AGG; i++)
         printf("%s%*lu", i ? " " : "", ev->width[i], values.v[i]);
     if (tp->groupby_prog) {
@@ -510,17 +571,21 @@ static void agg_help(struct help_ctx *hctx)
 
     if (env->limit)
         printf("--limit %d ", env->limit);
+    if (env->json)
+        printf("--json ");
     common_help(hctx, true, true, true, true, false, false, true);
 
     if (!env->limit)
         printf("[--limit .] ");
+    if (!env->json)
+        printf("[--json] ");
     common_help(hctx, false, true, true, true, false, false, true);
     printf("\n");
 }
 
 
 static const char *agg_desc[] = PROFILER_DESC("agg",
-    "[OPTION...] -e EVENT[...] [-i INT] [--limit N]",
+    "[OPTION...] -e EVENT[...] [-i INT] [--limit N] [--json]",
     "Aggregate a number of events, grouped by a field.", "",
     "SYNOPSIS",
     "    Group the events, and aggregate a number of each group, like SQL:",
@@ -545,17 +610,22 @@ static const char *agg_desc[] = PROFILER_DESC("agg",
     "    --limit N prints the first N groups of each event. The groups are printed",
     "    and cleared every interval, or once at exit without -i.",
     "",
+    "    --json prints a JSON object per group, one per line, instead of the SQL",
+    "    and the table: time, event, the group keyed by groupby=EXPR, count, sum,",
+    "    ..., max, and unit if alias= is set.",
+    "",
     "EXAMPLES",
     "    "PROGRAME" agg -e sched:sched_stat_runtime help",
     "    "PROGRAME" agg -e sched:sched_stat_runtime//num=runtime/ -C 0 -i 1000",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=\"runtime/1000\"/alias=us/' -C 0 -i 1000",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/orderby=p99/' -i 1000 --limit 10",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/having=count>100/' -i 1000",
+    "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/' -i 1000 --limit 10 --json",
     "    "PROGRAME" agg -e 'kmem:kmalloc//num=bytes_alloc/groupby=ksymbol(call_site)/orderby=count/' -i 1000 --limit 10",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=pid/,sched:sched_stat_wait//num=delay/groupby=pid/' -i 1000");
 static const char *agg_argv[] = PROFILER_ARGV("agg",
     PROFILER_ARGV_OPTION,
-    PROFILER_ARGV_PROFILER, "event", "limit");
+    PROFILER_ARGV_PROFILER, "event", "limit", "json");
 static profiler agg = {
     .name = "agg",
     .desc = agg_desc,

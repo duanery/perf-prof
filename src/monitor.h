@@ -199,6 +199,7 @@ struct env {
     int usage_self;
     bool using_ptrace;
     bool comm;
+    bool json;
 
     /* kcore profiler */
     bool string;
