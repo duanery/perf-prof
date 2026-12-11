@@ -16,14 +16,14 @@
 ## 基础用法
 
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][having=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N]
 ```
 
 对应的 SQL：
 
 ```sql
 SELECT agg(num), groupby FROM EVENT WHERE filter
-GROUP BY groupby ORDER BY orderby DESC LIMIT N
+GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
 ```
 
 `agg(num)` 是下面 8 个聚合函数的简写，也就是输出的 8 列：
@@ -42,6 +42,7 @@ GROUP BY groupby ORDER BY orderby DESC LIMIT N
 |------|------|
 | `num=EXPR` | 要聚合的数值，必填。EXPR 是 C 表达式，可做单位换算，如 `num=runtime/1000` |
 | `groupby=EXPR` | 分组键，可选，不写时整个事件是一组。表达式的值是 `char *` 时按**字符串**分组，否则按**数值**分组 |
+| `having=EXPR` | 只输出满足 EXPR 的分组（SQL 的 HAVING）。EXPR 的变量是上表的 8 个聚合值，如 `count>10&&p99>1000` |
 | `orderby=FUNC` | 分组按哪个聚合函数**降序**排列：`count\|sum\|min\|avg\|p50\|p95\|p99\|max`，默认 `sum` |
 | `alias=str` | `num` 的单位，写进表头：`sum(str)`、`p99(str)` 等，`count` 不带单位 |
 | `/filter/` | trace event 过滤器（SQL 的 WHERE），内核拒绝时自动退到用户态过滤 |
@@ -50,13 +51,16 @@ GROUP BY groupby ORDER BY orderby DESC LIMIT N
 返回字符串的函数（`ksymbol(addr)`、`comm_get(pid)`、`syscall_name(id)`、`exit_reason_str(isa, val)`）。
 数值表达式可以是任意计算，如 `pid`、`_cpu`、`(a<<32)|b`。只支持一个分组键，多个维度用位运算拼成一个数值。
 
+`having` 的变量只有 8 个聚合值，事件字段和 `_cpu`、`_pid` 都不能用：按字段（包括分组的字段）过滤是 WHERE，
+写在 `/filter/`。不写 `groupby` 时，`having` 过滤整个事件这一组。
+
 `stack` 属性不支持（直接报错）。需要看超过阈值的事件及其栈，用 `trace` 加过滤器，如
 `perf-prof trace -e 'sched:sched_stat_runtime/runtime>1000000/stack/'`。
 
 ### 选项
 
 - `-i, --interval <ms>`：每个周期输出一次并清零；不指定时只在退出时输出一次。
-- `--limit <N>`：每个事件只输出排序后的前 N 组。
+- `--limit <N>`：每个事件只输出排序后的前 N 组。有 `having` 时是满足 `having` 的前 N 组。
 - `-C`、`-p`、`-t`、`--cgroups` 等公共选项照常使用。
 
 ### 多个事件
@@ -97,6 +101,9 @@ perf-prof agg -e sched:sched_stat_runtime//num=runtime/ -C 0 -i 1000
 
 # 按进程名分组，按 p99 排序，只看前 10
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/orderby=p99/' -i 1000 --limit 10
+
+# 只看次数超过 100、p99 超过 1ms 的进程，按 p99 排序
+perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/having=count>100&&p99>1000000/orderby=p99/' -i 1000
 
 # 单位换算，alias 给出单位：表头为 count sum(us) min(us) ... max(us)
 perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=pid/alias=us/' -i 1000

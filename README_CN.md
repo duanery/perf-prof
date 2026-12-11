@@ -294,6 +294,7 @@ size=EXPR                # 大小字段
 num=EXPR                 # 聚合的数值（agg）
 groupby=EXPR             # 按数值或字符串分组（agg）
 orderby=FUNC             # 分组按 count|sum|min|avg|p50|p95|p99|max 排序（agg）
+having=EXPR              # 只输出聚合值满足 EXPR 的分组，如 count>10&&p99>1000（agg）
 ```
 
 ## 帮助系统

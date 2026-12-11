@@ -21,6 +21,8 @@ comm=EXPR       # 进程名表达式
 ptr=EXPR        # 指针字段表达式
 size=EXPR       # 大小字段表达式
 num=EXPR        # 数值分布表达式
+groupby=EXPR    # agg 的分组键，值为 char * 时按字符串分组
+having=EXPR     # agg 的分组过滤, 只能用 count、sum、min、avg、p50、p95、p99、max 作为变量，如：having=count>10&&p99>1000
 role=EXPR       # 事件角色表达式
 ```
 

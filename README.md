@@ -290,6 +290,7 @@ size=EXPR                # Size field
 num=EXPR                 # Number to aggregate (agg)
 groupby=EXPR             # Group by a number or a string (agg)
 orderby=FUNC             # Sort groups by count|sum|min|avg|p50|p95|p99|max (agg)
+having=EXPR              # Print the groups whose aggregates satisfy EXPR, e.g. count>10&&p99>1000 (agg)
 ```
 
 ## Help System

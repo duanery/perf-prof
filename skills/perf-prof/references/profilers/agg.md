@@ -20,13 +20,13 @@
 
 ## 基础用法
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][having=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N]
 ```
 
 等价的 SQL：
 ```sql
 SELECT agg(num), groupby FROM EVENT WHERE filter
-GROUP BY groupby ORDER BY orderby DESC LIMIT N
+GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
 -- agg(num) = count(num), sum(num), min(num), avg(num), p50(num), p95(num), p99(num), max(num)
 ```
 
@@ -45,6 +45,8 @@ GROUP BY groupby ORDER BY orderby DESC LIMIT N
 - `/num=EXPR/`: 要聚合的数值，**必填**。可在表达式里换算单位，如 `num=runtime/1000`
 - `/groupby=EXPR/`: 分组键，可选，不写时整个事件为一组。表达式的值是 `char *` 时按字符串分组
   （char 数组字段如 `comm`/`rwbs`，`ksymbol(addr)`、`comm_get(pid)`、`syscall_name(id)` 等函数），否则按数值分组（`pid`、`_cpu`、`(a<<32)|b`）。只支持单键
+- `/having=EXPR/`: 只输出满足 EXPR 的分组（SQL 的 HAVING），变量是 8 个聚合值 `count`/`sum`/`min`/`avg`/`p50`/`p95`/`p99`/`max`，
+  如 `having=count>10&&p99>1000`。事件字段不能用（按字段过滤用 `/filter/`）。先 HAVING 再 `--limit`
 - `/orderby=FUNC/`: 分组按 `count|sum|min|avg|p50|p95|p99|max` 降序，默认 `sum`
 - `/alias=str/`: `num` 的单位，写进表头（`sum(us)`、`p99(us)`…，`count` 不带单位）
 
@@ -70,7 +72,7 @@ SELECT agg(delay), comm FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIM
 ### 解读要点
 - 分位数是 tdigest 估算值，`count` 小时分位接近离散的原值
 - 按长尾找问题用 `orderby=p99` 或 `orderby=max`；按总量找问题用默认的 `sum`
-- 分组很多（按 pid、按调用点）时加 `--limit`
+- 分组很多（按 pid、按调用点）时加 `--limit`；只看长尾的组用 `having=p99>N`，次数太少的组用 `having=count>N` 去掉
 
 ## 应用示例
 ```bash
@@ -82,6 +84,9 @@ perf-prof agg -e sched:sched_stat_runtime//num=runtime/ -C 0 -i 1000
 
 # 按进程名，按 p99 排序，前10
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/orderby=p99/' -i 1000 --limit 10
+
+# 只看次数超过100、p99 超过 1ms 的进程
+perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/having=count>100&&p99>1000000/orderby=p99/' -i 1000
 
 # 按 CPU 分组
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=_cpu/' -C 0-3 -i 1000
