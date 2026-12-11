@@ -227,6 +227,44 @@ def test_agg_having_no_groupby(runtime, memleak_check):
         assert sql
 
 #
+# --json: a JSON object per group, one per line.
+#
+def agg_json(args, runtime, memleak_check):
+    import json
+    prof = PerfProf(args)
+    objs = []
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std == PerfProf.STDOUT and line.strip():
+            objs.append(json.loads(line))
+    return objs
+
+def test_agg_json(runtime, memleak_check):
+    objs = agg_json(['agg', '-e', 'sched:sched_stat_runtime//num="runtime/1000"/groupby=comm/alias=us/,'
+                                  'sched:sched_switch//num=prev_prio/groupby=prev_state/having=count>=2/',
+                     '-i', '1000', '--limit', '3', '--json'], runtime, memleak_check)
+    for o in objs:
+        assert set(o) >= set(['time', 'event'] + FUNCS), o
+        if o['event'] == 'sched_stat_runtime':
+            assert isinstance(o['comm'], str) and o['unit'] == 'us', o
+        else:
+            assert o['event'] == 'sched_switch', o
+            assert isinstance(o['prev_state'], int) and 'unit' not in o, o
+            assert o['count'] >= 2, o
+    if not memleak_check:
+        assert {o['event'] for o in objs} == {'sched_stat_runtime', 'sched_switch'}
+        # --limit 3 per event per interval
+        for ev in ('sched_stat_runtime', 'sched_switch'):
+            for t in {o['time'] for o in objs}:
+                assert len([o for o in objs if o['event'] == ev and o['time'] == t]) <= 3
+
+def test_agg_json_no_groupby(runtime, memleak_check):
+    objs = agg_json(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/', '-i', '1000', '--json'],
+                    runtime, memleak_check)
+    for o in objs:
+        assert set(o) == set(['time', 'event'] + FUNCS), o
+
+#
 # Errors.
 #
 def test_agg_no_num():
