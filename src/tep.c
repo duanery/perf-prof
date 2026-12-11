@@ -663,6 +663,39 @@ static char *rm_quotes(char *s, char fill)
     return s;
 }
 
+/*
+ * The SQL clauses of agg take a space as well as '=', and are matched by
+ * prefix: "groupby comm", "orderby group asc", "having sum>10", or
+ * "having=sum==10". Matching the keyword first keeps a '=' in the value,
+ * e.g. "having sum==10", from splitting the attribute.
+ *
+ * Returns the value, and terminates attr after the keyword, or NULL if attr
+ * is not a clause.
+ */
+static char *sql_clause(char *attr)
+{
+    static const char *clauses[] = {"groupby", "orderby", "having"};
+    int i;
+
+    for (i = 0; i < ARRAY_SIZE(clauses); i++) {
+        size_t len = strlen(clauses[i]);
+        char *value = attr + len;
+
+        if (strncmp(attr, clauses[i], len) != 0)
+            continue;
+        if (*value == '=')
+            value++;
+        else if (*value == ' ') {
+            while (*value == ' ')
+                value++;
+        } else
+            continue;
+        attr[len] = '\0';
+        return value;
+    }
+    return NULL;
+}
+
 enum event_head_kind {
     EVT_HEAD_TRACEPOINT,   /* sys:name */
     EVT_HEAD_PROFILER,     /* profiler[/option/...] or profiler:X (e.g., bpf:kvm_exit) */
@@ -1359,7 +1392,8 @@ struct tp_list *tp_list_new(struct prof_dev *dev, char *event_str)
                 attr = s;
                 *sep = '\0';
                 s = sep + 1;
-                if ((sep = next_sep(attr, '=')) != NULL) {
+                if ((value = sql_clause(attr)) == NULL &&
+                    (sep = next_sep(attr, '=')) != NULL) {
                     *sep = '\0';
                     value = sep + 1;
                 }
