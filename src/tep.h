@@ -103,6 +103,8 @@ struct tp {
     struct expr_prog *groupby_prog;
     const char *groupby;
     const char *orderby;
+    // compiled by agg: the variables are its aggregate functions, not event fields.
+    const char *having;
 
     // multi-trace profiler
     // unsigned long tp_get_key(struct tp *tp, ...)

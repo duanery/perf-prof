@@ -522,6 +522,7 @@ struct option main_options[] = {
                                                                 "      num=EXPR: agg, the number to aggregate\n"
                                                                 "      groupby=EXPR: agg, group by a number or a string\n"
                                                                 "      orderby=count|sum|min|avg|p50|p95|p99|max: agg, sort groups, Dflt: sum\n"
+                                                                "      having=EXPR: agg, print the groups whose count, sum, ..., max make EXPR true\n"
                                                                 "      key=EXPR: key for multiple events: top, multi-trace\n"
                                                                 "      printkey=EXPR: Print the key (e.g. printf(\"%d\", key))\n"
                                                                 "      role=EXPR: multi-trace, Bit 0: as event1, Bit 1: as event2.\n"

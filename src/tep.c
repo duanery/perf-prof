@@ -1431,6 +1431,8 @@ struct tp_list *tp_list_new(struct prof_dev *dev, char *event_str)
                     tp->groupby = value;
                 } else if (strcmp(attr, "orderby") == 0) {
                     tp->orderby = value;
+                } else if (strcmp(attr, "having") == 0) {
+                    tp->having = value;
                 } else if (strcmp(attr, "key") == 0) {
                     if (!fields) fields = tep__event_fields(id);
                     if (fields)  prog = expr_compile(value, fields);
