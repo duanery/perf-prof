@@ -462,8 +462,8 @@ perf-prof top -h
 | top-by=EXPR | 排序字段 | top |
 | num=EXPR | 聚合的数值 | agg |
 | groupby=EXPR | 分组键（数值或字符串） | agg |
-| orderby=FUNC | 分组排序的聚合函数 | agg |
-| having=EXPR | 按聚合值过滤分组 | agg |
+| orderby=FUNC [asc\|desc] | 分组排序：聚合函数降序，或 group 按分组键 | agg |
+| having=EXPR | 按聚合值和 group 过滤分组 | agg |
 | ptr=EXPR | 指针字段 | kmemleak |
 | size=EXPR | 大小字段 | kmemleak, kmemprof |
 | batch=N | 每N个事件立即处理 | 需要实时处理事件时使用 |
@@ -699,8 +699,8 @@ filter: trace events filter
 - `size=EXPR` - 计算内存分配的字节，用于内存分配事件，只用于`kmemleak`, `kmemprof`
 - `num=EXPR` - 要聚合的数值，只用于`agg`
 - `groupby=EXPR` - 分组键，表达式的值是`char *`（如`comm`、`ksymbol(call_site)`）时按字符串分组，否则按数值分组，只用于`agg`
-- `orderby=count|sum|min|avg|p50|p95|p99|max` - 分组按哪个聚合函数降序排列，默认`sum`，只用于`agg`
-- `having=EXPR` - 只输出满足EXPR的分组，EXPR的变量是`count`、`sum`、`min`、`avg`、`p50`、`p95`、`p99`、`max`，如`having=count>10&&p99>1000`，只用于`agg`
+- `orderby count|sum|min|avg|p50|p95|p99|max [asc|desc]` - 分组按聚合函数排列，不写方向时降序，默认`sum`；`orderby group` 按分组键的值，不写方向时升序（直方图），只用于`agg`
+- `having=EXPR` - 只输出满足EXPR的分组，EXPR的变量是`count`、`sum`、`min`、`avg`、`p50`、`p95`、`p99`、`max`和`group`（分组键的值），如`having count>10&&p99>1000`，只用于`agg`
 - `key=EXPR` - 设置关联键字段，只用于`multi-trace`, `top`
 - `printkey=EXPR` - 打印key值，使用'key'作为变量，只用于`multi-trace`, `top`（如：printkey=printf("%d",key)）
 - `role=EXPR` - 计算事件的角色，延迟关系中作为起始事件还是结束事件，Bit0置位作为起始事件，Bit1置位作为结束事件，同时置位作为中间事件，只用于`multi-trace`

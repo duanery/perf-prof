@@ -16,14 +16,14 @@
 ## 基础用法
 
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][having=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][having EXPR/][orderby FUNC [asc|desc]/][alias=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
 ```
 
 对应的 SQL：
 
 ```sql
 SELECT agg(num), groupby FROM EVENT WHERE filter
-GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
+GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 ```
 
 `agg(num)` 是下面 8 个聚合函数的简写，也就是输出的 8 列：
@@ -41,9 +41,9 @@ GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
 | 属性 | 说明 |
 |------|------|
 | `num=EXPR` | 要聚合的数值，必填。EXPR 是 C 表达式，可做单位换算，如 `num=runtime/1000` |
-| `groupby=EXPR` | 分组键，可选，不写时整个事件是一组。表达式的值是 `char *` 时按**字符串**分组，否则按**数值**分组 |
-| `having=EXPR` | 只输出满足 EXPR 的分组（SQL 的 HAVING）。EXPR 的变量是上表的 8 个聚合值，如 `count>10&&p99>1000` |
-| `orderby=FUNC` | 分组按哪个聚合函数**降序**排列：`count\|sum\|min\|avg\|p50\|p95\|p99\|max`，默认 `sum` |
+| `groupby EXPR` | 分组键，可选，不写时整个事件是一组。表达式的值是 `char *` 时按**字符串**分组，否则按**数值**分组 |
+| `having EXPR` | 只输出满足 EXPR 的分组（SQL 的 HAVING）。EXPR 的变量是上表的 8 个聚合值，以及 `group`（分组键的值），如 `count>10&&p99>1000`、`group>=10` |
+| `orderby FUNC [asc\|desc]` | 分组按哪个聚合函数排列：`count\|sum\|min\|avg\|p50\|p95\|p99\|max`，不写方向时**降序**（看长尾、看总量）；`group` 按分组键的值排列，不写方向时**升序**（直方图）。默认 `sum desc` |
 | `alias=str` | `num` 的单位，写进表头：`sum(str)`、`p99(str)` 等，`count` 不带单位 |
 | `/filter/` | trace event 过滤器（SQL 的 WHERE），内核拒绝时自动退到用户态过滤 |
 
@@ -51,8 +51,12 @@ GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
 返回字符串的函数（`ksymbol(addr)`、`comm_get(pid)`、`syscall_name(id)`、`exit_reason_str(isa, val)`）。
 数值表达式可以是任意计算，如 `pid`、`_cpu`、`(a<<32)|b`。只支持一个分组键，多个维度用位运算拼成一个数值。
 
-`having` 的变量只有 8 个聚合值，事件字段和 `_cpu`、`_pid` 都不能用：按字段（包括分组的字段）过滤是 WHERE，
-写在 `/filter/`。不写 `groupby` 时，`having` 过滤整个事件这一组。
+`having` 的变量是 8 个聚合值和 `group`，事件字段和 `_cpu`、`_pid` 都不能用：按字段过滤是 WHERE，写在 `/filter/`。
+按分组键的值过滤则用 `group`：数值分组键是有符号整数；字符串分组键是 char 数组，只能用字符串函数比较，
+如 `strncmp(group,"kworker",7)==0`（最多看前 255 字节）。不写 `groupby` 时，`having` 过滤整个事件这一组，`group` 不可用。
+
+`groupby`、`orderby`、`having` 后面可以用空格代替 `=`（更接近 SQL），如 `groupby comm/having count>10/orderby p99/`；
+`=` 也照旧可用，两者的值里都可以有 `=`（如 `having count==1`）。`num=` 只接受 `=`。
 
 `stack` 属性不支持（直接报错）。需要看超过阈值的事件及其栈，用 `trace` 加过滤器，如
 `perf-prof trace -e 'sched:sched_stat_runtime/runtime>1000000/stack/'`。
@@ -75,7 +79,7 @@ GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
 ```
 $ perf-prof agg -e 'sched:sched_stat_wait//num=delay/groupby=comm/orderby=max/' --limit 5
 2026-12-10 22:49:13.328357
-SELECT agg(delay), comm FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIMIT 5
+SELECT agg(delay), comm AS group FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIMIT 5
    count              sum          min          avg          p50          p95          p99          max comm
 -------- ---------------- ------------ ------------ ------------ ------------ ------------ ------------ ----
        5           370834            0        74166         1419       333743       333743       333743 kworker/11:2
@@ -131,6 +135,13 @@ perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/' -i 1000 -
 
 # 单位换算，alias 给出单位：表头为 count sum(us) min(us) ... max(us)
 perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=pid/alias=us/' -i 1000
+
+# 直方图：运行时长按 100us 分桶，按桶升序；只看 1ms 以下的桶
+perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby "runtime/100000"/orderby group/' -i 1000
+perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby "runtime/100000"/having group<10/orderby group/' -i 1000
+
+# 只看 kworker 线程（分组是字符串，用 strncmp）
+perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby comm/having strncmp(group,"kworker",7)==0/' -i 1000
 
 # 按 CPU 分组
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=_cpu/' -C 0-3 -i 1000

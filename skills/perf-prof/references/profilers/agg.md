@@ -20,13 +20,13 @@
 
 ## 基础用法
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby=EXPR/][having=EXPR/][orderby=FUNC/][alias=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][having EXPR/][orderby FUNC [asc|desc]/][alias=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
 ```
 
 等价的 SQL：
 ```sql
 SELECT agg(num), groupby FROM EVENT WHERE filter
-GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
+GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 -- agg(num) = count(num), sum(num), min(num), avg(num), p50(num), p95(num), p99(num), max(num)
 ```
 
@@ -46,9 +46,11 @@ GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
 - `/num=EXPR/`: 要聚合的数值，**必填**。可在表达式里换算单位，如 `num=runtime/1000`
 - `/groupby=EXPR/`: 分组键，可选，不写时整个事件为一组。表达式的值是 `char *` 时按字符串分组
   （char 数组字段如 `comm`/`rwbs`，`ksymbol(addr)`、`comm_get(pid)`、`syscall_name(id)` 等函数），否则按数值分组（`pid`、`_cpu`、`(a<<32)|b`）。只支持单键
-- `/having=EXPR/`: 只输出满足 EXPR 的分组（SQL 的 HAVING），变量是 8 个聚合值 `count`/`sum`/`min`/`avg`/`p50`/`p95`/`p99`/`max`，
-  如 `having=count>10&&p99>1000`。事件字段不能用（按字段过滤用 `/filter/`）。先 HAVING 再 `--limit`
-- `/orderby=FUNC/`: 分组按 `count|sum|min|avg|p50|p95|p99|max` 降序，默认 `sum`
+- `/having EXPR/`: 只输出满足 EXPR 的分组（SQL 的 HAVING），变量是 8 个聚合值 `count`/`sum`/`min`/`avg`/`p50`/`p95`/`p99`/`max`
+  和 `group`（分组键的值），如 `having count>10&&p99>1000`、`having group>=10`、`having strncmp(group,"kworker",7)==0`。
+  事件字段不能用（按字段过滤用 `/filter/`）。先 HAVING 再 `--limit`
+- `/orderby FUNC [asc|desc]/`: 分组按聚合函数排序，不写方向时降序，默认 `sum`；`orderby group` 按分组键的值排，
+  不写方向时升序，配合数值分组键就是直方图
 - `/alias=str/`: `num` 的单位，写进表头（`sum(us)`、`p99(us)`…，`count` 不带单位）
 
 ## 输出
@@ -56,7 +58,7 @@ GROUP BY groupby HAVING having ORDER BY orderby DESC LIMIT N
 每个事件一块：先一行该事件的 SQL（`FROM` 后是事件名，不含 sys，同 `sql` 的表名），再是分组表，分组列在最后。
 
 ```
-SELECT agg(delay), comm FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIMIT 5
+SELECT agg(delay), comm AS group FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIMIT 5
    count              sum          min          avg          p50          p95          p99          max comm
 -------- ---------------- ------------ ------------ ------------ ------------ ------------ ------------ ----
        5           370834            0        74166         1419       333743       333743       333743 kworker/11:2
@@ -91,6 +93,9 @@ perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/having=coun
 
 # JSON 输出，交给 jq：每个进程的 p99
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/' -i 1000 --limit 10 --json | jq -r '[.comm, .p99] | @tsv'
+
+# 直方图：运行时长按 100us 分桶，按桶升序
+perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby "runtime/100000"/orderby group/' -i 1000
 
 # 按 CPU 分组
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=_cpu/' -C 0-3 -i 1000
