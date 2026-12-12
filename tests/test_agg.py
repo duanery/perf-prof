@@ -18,8 +18,12 @@ def run_ok(args, runtime, memleak_check):
 FUNCS = ['count', 'sum', 'min', 'avg', 'p50', 'p95', 'p99', 'max']
 
 def is_row(fields):
-    # A group: the 8 aggregates, then the group.
-    return len(fields) >= len(FUNCS) and all(f.isdigit() for f in fields[:len(FUNCS)])
+    # A group: the group, then the 8 aggregates.
+    return len(fields) >= len(FUNCS) and all(f.isdigit() for f in fields[-len(FUNCS):])
+
+def group_of(fields):
+    # A group is padded with spaces to the width of the column.
+    return ' '.join(fields[:len(fields) - len(FUNCS)])
 
 def expect_error(args, expected):
     prof = PerfProf(args)
@@ -46,11 +50,11 @@ def test_agg_alias_unit(runtime, memleak_check):
             continue
         fields = line.split()
         if fields[:1] == ['SELECT']:
-            assert line.strip() == 'SELECT agg(runtime/1000), pid AS group FROM sched_stat_runtime ' \
+            assert line.strip() == 'SELECT pid AS group, agg(runtime/1000) FROM sched_stat_runtime ' \
                                    'GROUP BY pid ORDER BY sum DESC', line
             sql = True
-        elif fields[:1] == ['count']:
-            assert fields == ['count'] + ['%s(us)' % f for f in FUNCS[1:]] + ['pid'], line
+        elif fields[:1] == ['pid']:
+            assert fields == ['pid', 'count'] + ['%s(us)' % f for f in FUNCS[1:]], line
             header = True
     if not memleak_check:
         assert sql and header
@@ -117,11 +121,11 @@ def test_agg_groupby_output(runtime, memleak_check):
             continue
         fields = line.split()
         if fields[:1] == ['SELECT']:
-            assert line.strip() == 'SELECT agg(runtime), comm AS group FROM sched_stat_runtime WHERE pid>0 ' \
+            assert line.strip() == 'SELECT comm AS group, agg(runtime) FROM sched_stat_runtime WHERE pid>0 ' \
                                    'GROUP BY comm ORDER BY sum DESC LIMIT 5', line
             event = True
-        elif fields[:1] == ['count']:
-            assert fields == FUNCS + ['comm'], line
+        elif fields[:1] == ['comm']:
+            assert fields == ['comm'] + FUNCS, line
             header = True
         elif is_row(fields):
             assert len(fields) > len(FUNCS), line
@@ -146,11 +150,11 @@ def test_agg_orderby_sorted(runtime, memleak_check):
         if std != PerfProf.STDOUT:
             continue
         fields = line.split()
-        if fields[:1] == ['count']:
+        if fields[1:] == FUNCS:
             assert values == sorted(values, reverse=True)
             values = []
         elif is_row(fields):
-            values.append(int(fields[col]))
+            values.append(int(fields[1 + col]))
     assert values == sorted(values, reverse=True)
 
 #
@@ -171,36 +175,37 @@ def check_order(event, sql, col, asc, conv, runtime, memleak_check):
         if fields[:1] == ['SELECT']:
             assert line.strip() == sql, line
             seen = True
-        elif fields[:1] == ['count']:
+        elif fields[-len(FUNCS):] == FUNCS:
+            # The header of a table, a new period: the group, then the aggregates.
             check()
             values = []
         elif is_row(fields):
-            values.append(conv(' '.join(fields[len(FUNCS):]) if col == 'group' else fields[FUNCS.index(col)]))
+            values.append(conv(group_of(fields) if col == 'group' else fields[1 + FUNCS.index(col)]))
     check()
     if not memleak_check:
         assert seen
 
 def test_agg_orderby_asc(runtime, memleak_check):
     check_order('sched:sched_stat_runtime//num=runtime/groupby pid/orderby p99 asc/',
-                'SELECT agg(runtime), pid AS group FROM sched_stat_runtime GROUP BY pid ORDER BY p99 ASC',
+                'SELECT pid AS group, agg(runtime) FROM sched_stat_runtime GROUP BY pid ORDER BY p99 ASC',
                 'p99', True, int, runtime, memleak_check)
 
 def test_agg_orderby_group(runtime, memleak_check):
     # A histogram of 100us buckets, ascending without a direction.
     check_order('sched:sched_stat_runtime//num=runtime/groupby "runtime/100000"/orderby group/',
-                'SELECT agg(runtime), runtime/100000 AS group FROM sched_stat_runtime '
+                'SELECT runtime/100000 AS group, agg(runtime) FROM sched_stat_runtime '
                 'GROUP BY runtime/100000 ORDER BY group ASC',
                 'group', True, int, runtime, memleak_check)
 
 def test_agg_orderby_group_desc(runtime, memleak_check):
     check_order('sched:sched_stat_runtime//num=runtime/groupby=pid/orderby=group desc/',
-                'SELECT agg(runtime), pid AS group FROM sched_stat_runtime GROUP BY pid ORDER BY group DESC',
+                'SELECT pid AS group, agg(runtime) FROM sched_stat_runtime GROUP BY pid ORDER BY group DESC',
                 'group', False, int, runtime, memleak_check)
 
 def test_agg_orderby_group_string(runtime, memleak_check):
     # strcmp() order: compare the bytes.
     check_order('sched:sched_stat_runtime//num=runtime/groupby comm/orderby group/',
-                'SELECT agg(runtime), comm AS group FROM sched_stat_runtime GROUP BY comm ORDER BY group ASC',
+                'SELECT comm AS group, agg(runtime) FROM sched_stat_runtime GROUP BY comm ORDER BY group ASC',
                 'group', True, lambda s: s.encode(), runtime, memleak_check)
 
 #
@@ -216,11 +221,11 @@ def test_agg_clause_space(runtime, memleak_check):
             continue
         fields = line.split()
         if fields[:1] == ['SELECT']:
-            assert line.strip() == 'SELECT agg(runtime), pid AS group FROM sched_stat_runtime ' \
+            assert line.strip() == 'SELECT pid AS group, agg(runtime) FROM sched_stat_runtime ' \
                                    'GROUP BY pid HAVING count==1 ORDER BY max DESC', line
             sql = True
         elif is_row(fields):
-            assert fields[0] == '1', line
+            assert fields[1 + FUNCS.index('count')] == '1', line
     if not memleak_check:
         assert sql
 
@@ -235,7 +240,7 @@ def test_agg_limit(runtime, memleak_check):
         if std != PerfProf.STDOUT:
             continue
         fields = line.split()
-        if fields[:1] == ['count']:
+        if fields[:1] == ['pid']:
             nr = 0
         elif is_row(fields):
             nr += 1
@@ -259,12 +264,12 @@ def test_agg_having(runtime, memleak_check):
             continue
         fields = line.split()
         if fields[:1] == ['SELECT']:
-            assert line.strip() == 'SELECT agg(runtime), pid AS group FROM sched_stat_runtime ' \
+            assert line.strip() == 'SELECT pid AS group, agg(runtime) FROM sched_stat_runtime ' \
                                    'GROUP BY pid HAVING count>=3&&p99>1000 ORDER BY sum DESC', line
             sql = True
         elif is_row(fields):
-            assert int(fields[FUNCS.index('count')]) >= 3, line
-            assert int(fields[FUNCS.index('p99')]) > 1000, line
+            assert int(fields[1 + FUNCS.index('count')]) >= 3, line
+            assert int(fields[1 + FUNCS.index('p99')]) > 1000, line
     if not memleak_check:
         assert sql
 
@@ -278,12 +283,12 @@ def test_agg_having_limit(runtime, memleak_check):
         if std != PerfProf.STDOUT:
             continue
         fields = line.split()
-        if fields[:1] == ['count']:
+        if fields[:1] == ['pid']:
             nr = 0
         elif is_row(fields):
             nr += 1
             assert nr <= 2, line
-            assert int(fields[0]) >= 2, line
+            assert int(group_of(fields)) >= 2, line
 
 def test_agg_having_no_groupby(runtime, memleak_check):
     # The single group of the event.
@@ -362,12 +367,12 @@ def test_agg_having_group(runtime, memleak_check):
             continue
         fields = line.split()
         if fields[:1] == ['SELECT']:
-            assert line.strip() == 'SELECT agg(runtime), runtime/100000 AS group FROM sched_stat_runtime ' \
+            assert line.strip() == 'SELECT runtime/100000 AS group, agg(runtime) FROM sched_stat_runtime ' \
                                    'GROUP BY runtime/100000 HAVING group>=1&&group<3 ' \
                                    'ORDER BY group ASC', line
             sql = True
         elif is_row(fields):
-            assert 1 <= int(fields[-1]) < 3, line
+            assert 1 <= int(group_of(fields)) < 3, line
     if not memleak_check:
         assert sql
 
@@ -383,7 +388,7 @@ def test_agg_having_group_string(runtime, memleak_check):
             continue
         fields = line.split()
         if is_row(fields):
-            assert fields[-1].startswith('kworker'), line
+            assert group_of(fields).startswith('kworker'), line
             rows += 1
     if not memleak_check:
         assert rows
