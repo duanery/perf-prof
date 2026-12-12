@@ -7,13 +7,6 @@ LIBS_perf-prof-$(CONFIG_LIBELF)     += -lelf
 LIBS_perf-prof-$(CONFIG_LZMA)       += -llzma
 LIBS_perf-prof-$(CONFIG_LIBBPF)     += -lz
 perf-prof-libs-$(CONFIG_LIBBPF)     += lib/bpf/libbpf.a
-# What perf-prof exports to the modules it loads (perf-prof.map): the BPF event
-# sources bind to its own static libbpf (lib/bpf/libbpf.map, with the versions
-# of its symbols) and to the two register functions. --export-dynamic makes the
-# globals of the binary dynamic symbols; the version scripts decide which of
-# them are exported.
-LIBS_perf-prof-$(CONFIG_LIBBPF)     += -Wl,--version-script=$(srctree)/perf-prof.map
-LIBS_perf-prof-$(CONFIG_LIBBPF)     += -Wl,--version-script=$(srctree)/lib/bpf/libbpf.map
 LIBS_perf-prof-$(CONFIG_CPLUS_DEMANGLE) += -liberty
 LIBS_perf-prof-$(CONFIG_CXX_DEMANGLE)   += -lstdc++
 LIBS_perf-prof-$(CONFIG_LIBTCMALLOC)    += -ltcmalloc
@@ -22,14 +15,47 @@ LIBS_perf-prof-$(CONFIG_LIBUNWIND)      += -lunwind -lunwind-$(LIBUNWIND_ARCH)
 perf-prof-libs += lib/perf/libperf.a lib/api/libapi.a
 perf-prof-libs += lib/traceevent/libtraceevent.a lib/subcmd/libsubcmd.a
 perf-prof-libs += $(perf-prof-libs-y)
-LDFLAGS_perf-prof += -lpthread -ldl -lm -Wl,--export-dynamic
-LDFLAGS_perf-prof += -Wl,--version-script=$(OUTPUT)lib/traceevent/plugins/libtraceevent.map
+
+# What perf-prof exports to the modules it loads, each library with its own
+# --dynamic-list: the libtraceevent plugins bind to the symbols they reference,
+# the BPF event sources to the two register functions and to the static libbpf.
+#
+# Not --export-dynamic with version scripts: their "local: *" makes local the
+# malloc() of rpmalloc, and a listed symbol gets a version, free@@xxx, which a
+# reference to free@GLIBC_2.2.5 does not bind to. libc then allocates with
+# glibc and perf-prof frees with rpmalloc. Only an unversioned global symbol
+# interposes, the dynamic symbols an executable exports are always those a
+# shared library it links references, and the allocator needs no list.
+LDFLAGS_perf-prof += -lpthread -ldl -lm
+LDFLAGS_perf-prof += -Wl,--dynamic-list=$(OUTPUT)lib/traceevent/plugins/libtraceevent-dynamic-list
+ifeq ($(CONFIG_LIBBPF), y)
+    LDFLAGS_perf-prof += -Wl,--dynamic-list=$(srctree)/perf-prof-dynamic-list
+    LDFLAGS_perf-prof += -Wl,--dynamic-list=$(OUTPUT)libbpf-dynamic-list
+endif
 LDFLAGS_perf-prof += $(LIBS_perf-prof-y)
 ifeq ($(CONFIG_LIBPYTHON), y)
-    LDFLAGS_perf-prof += $(PYTHON_EMBED_LDFLAGS) $(PYTHON_EMBED_LDOPTS)
+    # python-config gives -Xlinker -export-dynamic, which would export every
+    # global of the binary. libpython is a shared library here, the extension
+    # modules bind to it rather than to perf-prof.
+    LDFLAGS_perf-prof += $(filter-out -Wl$(comma)-E -Wl$(comma)--export-dynamic -rdynamic, \
+                           $(subst -Xlinker -export-dynamic,,$(PYTHON_EMBED_LDFLAGS))) \
+                         $(PYTHON_EMBED_LDOPTS)
 endif
 
+# The API of lib/bpf/libbpf.map, the names of its global: sections. Order-only,
+# not to be linked as an input.
+$(OUTPUT)libbpf-dynamic-list: $(srctree)/lib/bpf/libbpf.map
+	$(QUIET_GEN)(echo '{'; \
+	 sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\);[[:space:]]*$$/\t\1;/p' $< | sort -u; \
+	 echo '};') > $@
+
+clean: libbpf-dynamic-list-clean
+libbpf-dynamic-list-clean:
+	$(Q)$(RM) $(OUTPUT)libbpf-dynamic-list
+PHONY += libbpf-dynamic-list-clean
+
 ifeq ($(CONFIG_LIBBPF), y)
+    $(OUTPUT)perf-prof: | $(OUTPUT)libbpf-dynamic-list
     ifneq ($(CONFIG_ZLIB), y)
         $(error No libz found, please install zlib)
     endif

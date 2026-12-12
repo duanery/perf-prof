@@ -115,6 +115,17 @@ version script 决定导出哪些（不在任何版本节点 `global:` 里的符
 
 > 实现与初稿的差异：初稿由顶层 Makefile 从 `libbpf.map` 用 awk 生成 `src/bpf_event-dynamic-list`，以 `--dynamic-list`
 > 链接，libbpf 的符号没有版本，以后也没有地方加别的导出函数。review 后改为上面的 version script。
+>
+> 实现与本稿的差异（2026-12-12）：上面的 version script 方案在 rpmalloc 构建下崩溃（`perf-prof list bpf:`）。
+> rpmalloc 静态链接进 perf-prof，`local: *` 把它的 `malloc` / `calloc` 隐藏，`free` / `realloc` 因列在
+> `PERF_PROF_TRACEEVENT_1` 而带上版本，libc 对 `free@GLIBC_2.2.5` 的引用不绑定到它：libc（`scandir()`）用 glibc 分配，
+> perf-prof 用 `rpfree()` 释放。tcmalloc 是共享库，不受可执行文件的 version script 影响，所以没有这个问题。
+> 只有不带版本的全局符号才能 interpose，而可执行文件总会导出被共享库引用的符号，分配器不需要列出。
+> 改为每个库一份 `--dynamic-list`、不再用 `--export-dynamic` 与 version script：
+> `lib/traceevent/plugins/libtraceevent-dynamic-list`（恢复原样），顶层的 `perf-prof-dynamic-list`（取代 `perf-prof.map`），
+> `libbpf-dynamic-list`（`Build.bin` 从 `lib/bpf/libbpf.map` 生成，libbpf 本身不改）。python-config 带的
+> `-export-dynamic` 也被滤掉。符号版本本来就用不上：模块不链接 perf-prof，它的引用不带版本；静态 libbpf 没有 `.symver`
+> （`COMPAT_VERSION` / `DEFAULT_VERSION` 只作用于 `libbpf.so`）。模块的接口版本仍由 `BPF_EVENT_ABI` 管。
 
 ### 3.3 加载：时机由注册表决定
 
@@ -270,7 +281,7 @@ BPF_EVENT_API void bpf_event_register_ops(const char *name, const struct bpf_eve
 - 模块与 perf-prof 的 glibc：模块用到的 libc 符号在加载时按符号版本绑定。在高版本 glibc 上编出的模块拿到低版本 glibc 上加载，
   可能因 `__isoc23_strtol@GLIBC_2.38` 这类符号失败（`dlopen` 报错，不会崩溃）。模板与 skeleton 只用 `calloc` / `free`
   等老符号；模块自己的 `xxx.c` 用到新符号时，应在不高于目标 glibc 的机器上编。
-- 模块不能读 perf-prof 的其它内部函数（只导出 libbpf 与注册函数）。需要时加进 `perf-prof.map` 的新版本节点（3.2），并纳入 ABI。
+- 模块不能读 perf-prof 的其它内部函数（只导出 libbpf 与注册函数）。需要时加进 `perf-prof-dynamic-list`（3.2 末尾的差异说明），并纳入 ABI。
 - `-p` 跟踪进程、自定义打印仍要模块自己的 `xxx.c`（ops），与树内源相同。
 
 ## 7 改动清单

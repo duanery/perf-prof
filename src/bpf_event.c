@@ -30,7 +30,8 @@
  * and the same bpf_event.tmpl.c into dir/xxx.event.so (build/Makefile.bpf-event),
  * loaded with dlopen() the first time the registry is queried. Its
  * constructors register it just as above; libbpf and the two register
- * functions are exported to it by perf-prof (perf-prof.map, lib/bpf/libbpf.map).
+ * functions are exported to it by perf-prof (perf-prof-dynamic-list, and
+ * lib/bpf/libbpf.map as a dynamic list in Build.bin).
  */
 #include <stdio.h>
 #include <stdlib.h>

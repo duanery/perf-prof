@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: GPL-2.0 */
+/*
+ * Symbols perf-prof exports to the modules it loads at run time: the BPF event
+ * sources built outside the tree as xxx.event.so (src/bpf_event.c). The
+ * modules bind to the static libbpf of perf-prof as well, exported by
+ * libbpf-dynamic-list, from lib/bpf/libbpf.map.
+ *
+ * A function exported here is part of an interface: bpf_event_register() and
+ * bpf_event_register_ops() are versioned by BPF_EVENT_ABI (src/bpf_event.h).
+ */
+{
+	bpf_event_register;
+	bpf_event_register_ops;
+};

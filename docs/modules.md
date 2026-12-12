@@ -260,8 +260,11 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
   - **模块**：同样的源放在树外，`make M=dir`（`build/Makefile.bpf-event`）编成 `dir/xxx.event.so`，`make M=dir install` 装进默认目录，`make M=dir uninstall` 把它删掉，`make M=dir clean` 只清编译产物；
     `xxx.c` 是可选的 ops，`vmlinux.h` 可换成目标内核的（如 vmf）。第一次查询注册表时从 `$PERF_PROF_BPF_EVENT_PATH` 与
     `/usr/lib64/perf-prof/bpf-events` `dlopen()`，构造函数照常注册，之后与内置源无区别；`help` 多一行 `module:`。
-    模块绑定 perf-prof 导出的 libbpf 与两个注册函数（链接时的 version script：`perf-prof.map`、`lib/bpf/libbpf.map`），不自带。
-    以后要导出给模块的函数加进 `perf-prof.map` 的新版本节点。没有源码时装 `perf-prof-devel`，
+    模块绑定 perf-prof 导出的 libbpf 与两个注册函数，不自带：链接时每个库一份 `--dynamic-list`
+    （`perf-prof-dynamic-list`；`libbpf-dynamic-list` 由 `Build.bin` 从 `lib/bpf/libbpf.map` 生成），导出的符号不带版本。
+    以后要导出给模块的函数加进 `perf-prof-dynamic-list`，并评估是否纳入 `BPF_EVENT_ABI`。
+    不要改回 `--export-dynamic` + 带 `local: *` 的 version script：静态链接的 rpmalloc 的 `malloc` 会被隐藏、
+    `free` 带上版本，libc 仍用 glibc 分配而 perf-prof 用 rpmalloc 释放，`list bpf:` 时 `scandir()` 的结果就会崩溃。没有源码时装 `perf-prof-devel`，
     `make -C /usr/lib64/perf-prof/build M=$PWD`（`make devel-install` 生成，`build/Makefile.devel`；装的就是根目录的 `Makefile`）。
     源码树里 `make install`（`build/Makefile.install`，RPM 的 `%install` 也调它）建好模块加载用的
     `/usr/lib64/perf-prof/bpf-events`，但 `make uninstall` 不删 `make M=dir install` 装进去的模块（由 `make M=dir uninstall` 删）。设计见
