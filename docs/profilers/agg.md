@@ -22,7 +22,7 @@ perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][having EXPR/
 对应的 SQL：
 
 ```sql
-SELECT agg(num), groupby FROM EVENT WHERE filter
+SELECT groupby AS group, agg(num) FROM EVENT WHERE filter
 GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 ```
 
@@ -74,19 +74,19 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 
 ## 输出
 
-每个事件先输出一行它的 SQL（`FROM` 后是事件名，不含 sys，与 `sql` 分析器的表名相同），再输出分组表；分组列（如果有）在最后一列，长字符串不会打乱对齐。
+每个事件先输出一行它的 SQL（`FROM` 后是事件名，不含 sys，与 `sql` 分析器的表名相同），再输出分组表；分组列（如果有）在最前面，和 `multi-trace`、`kvm-exit` 的键列一致；列宽从 `strlen(groupby)`（不足 20 按 20）起，取打印过的最宽分组，长字符串不会打乱对齐。
 
 ```
 $ perf-prof agg -e 'sched:sched_stat_wait//num=delay/groupby=comm/orderby=max/' --limit 5
 2026-12-10 22:49:13.328357
-SELECT agg(delay), comm AS group FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIMIT 5
-   count              sum          min          avg          p50          p95          p99          max comm
--------- ---------------- ------------ ------------ ------------ ------------ ------------ ------------ ----
-       5           370834            0        74166         1419       333743       333743       333743 kworker/11:2
-     339           214520            0          632            0            0            0       196094 node
-       3            98973            0        32991            0        98973        98973        98973 kworker/5:2
-     245            85800            0          350            0            0            0        85800 tokio-runtime-w
-       3            76403            0        25467            0        76403        76403        76403 ksoftirqd/2
+SELECT comm AS group, agg(delay) FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIMIT 5
+comm                    count              sum          min          avg          p50          p95          p99          max
+-------------------- -------- ---------------- ------------ ------------ ------------ ------------ ------------ ------------
+mi-scavenger               31            39812            0         1284            0            0        39812        39812
+kworker/7:2                 2            30930         5296        15465        25634        25634        25634        25634
+kworker/4:1                 4             8741            0         2185            0         8741         8741         8741
+kworker/10:2                5            10494            0         2098            0         8071         8071         8071
+kworker/5:0                 2             8788         1344         4394         7444         7444         7444         7444
 ```
 
 - 数值都是 `num` 的原始单位（上例 `delay` 为 ns），需要换算就写在 `num=` 里，并用 `alias=` 标出单位：

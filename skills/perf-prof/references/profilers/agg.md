@@ -25,7 +25,7 @@ perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][having EXPR/
 
 等价的 SQL：
 ```sql
-SELECT agg(num), groupby FROM EVENT WHERE filter
+SELECT groupby AS group, agg(num) FROM EVENT WHERE filter
 GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 -- agg(num) = count(num), sum(num), min(num), avg(num), p50(num), p95(num), p99(num), max(num)
 ```
@@ -55,15 +55,15 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 
 ## 输出
 
-每个事件一块：先一行该事件的 SQL（`FROM` 后是事件名，不含 sys，同 `sql` 的表名），再是分组表，分组列在最后。
+每个事件一块：先一行该事件的 SQL（`FROM` 后是事件名，不含 sys，同 `sql` 的表名），再是分组表，分组列在最前（和 `multi-trace`、`kvm-exit` 的键列一致）。
 
 ```
-SELECT agg(delay), comm AS group FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIMIT 5
-   count              sum          min          avg          p50          p95          p99          max comm
--------- ---------------- ------------ ------------ ------------ ------------ ------------ ------------ ----
-       5           370834            0        74166         1419       333743       333743       333743 kworker/11:2
-     339           214520            0          632            0            0            0       196094 node
-       3            98973            0        32991            0        98973        98973        98973 kworker/5:2
+SELECT comm AS group, agg(delay) FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIMIT 5
+comm                    count              sum          min          avg          p50          p95          p99          max
+-------------------- -------- ---------------- ------------ ------------ ------------ ------------ ------------ ------------
+mi-scavenger               31            39812            0         1284            0            0        39812        39812
+kworker/7:2                 2            30930         5296        15465        25634        25634        25634        25634
+kworker/4:1                 4             8741            0         2185            0         8741         8741         8741
 ```
 
 ### 关键指标

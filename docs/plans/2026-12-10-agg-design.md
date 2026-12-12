@@ -45,6 +45,10 @@ SELECT agg(runtime/1000), comm FROM sched_stat_runtime WHERE pid>0 GROUP BY comm
 
 分组列放在最后：字符串长度不定（`ksymbol()` 可能很长），放在最后不破坏对齐（与 top 的 COMM 列同理）。
 
+实现与本稿的差异：分组列改放在**最前**，与 `multi-trace`、`kvm-exit` 的键列一致；SQL 的 `SELECT` 里
+也是 `group` 在前（`SELECT comm AS group, agg(delay)`）。列宽随之记录：初值 `strlen(groupby)`
+（不足 20 按 20），每打印一个分组用 `printf()` 的返回值更新最大值，表头与后续各行都用这个宽度。
+
 ## 2 模块改动
 
 | 模块 | 改动 | 理由 |
