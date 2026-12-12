@@ -50,6 +50,7 @@ struct agg_event {
     bool asc;
     struct expr_prog *having;   // over struct agg_values
     int width[NR_AGG];  // of the column, wider for the unit
+    int group_width;    // of the group column, the widest group printed
 };
 
 /*
@@ -231,6 +232,12 @@ static int monitor_ctx_init(struct prof_dev *dev)
         }
         if (agg_orderby(tp, ev) < 0)
             goto failed;
+        // The title of the column, groupby=EXPR, until a wider group is printed.
+        if (tp->groupby) {
+            ev->group_width = strlen(tp->groupby);
+            if (ev->group_width < 20)
+                ev->group_width = 20;
+        }
         if (tp->having) {
             ev->having = agg_having(tp);
             if (!ev->having)
@@ -384,8 +391,11 @@ static int agg_cmp(void *opaque, const struct latency_node *a, const struct late
 
 /*
  * SELECT agg(runtime/1000), comm FROM sched_stat_runtime GROUP BY comm ORDER BY p99 DESC LIMIT 10
- *    count          sum(us)      min(us) ...      max(us) comm
- * -------- ---------------- ------------ ... ------------ ----
+ * comm       count          sum(us)      min(us) ...      max(us)
+ * ----    -------- ---------------- ------------ ... ------------
+ *
+ * The group comes first, as the key of the aggregates, and the key column of
+ * multi-trace and kvm-exit.
  *
  * agg(num) stands for the columns, count(num) ... max(num), with the unit
  * of alias=us.
@@ -396,9 +406,11 @@ static void agg_print_header(struct prof_dev *dev, struct agg_event *ev)
     struct tp *tp = ev->tp;
     int i, j;
 
-    printf("SELECT agg(%s)", tp->num);
     if (tp->groupby)
-        printf(", %s AS group", tp->groupby);
+        printf("SELECT %s AS group, ", tp->groupby);
+    else
+        printf("SELECT ");
+    printf("agg(%s)", tp->num);
     // The event name, without sys, as the table names of sql.
     printf(" FROM %s", tp->name);
     if (tp->filter && tp->filter[0])
@@ -414,6 +426,8 @@ static void agg_print_header(struct prof_dev *dev, struct agg_event *ev)
     }
     printf("\n");
 
+    if (tp->groupby)
+        printf("%-*s ", ev->group_width, tp->groupby);
     for (i = 0; i < NR_AGG; i++) {
         char title[64];
 
@@ -423,17 +437,15 @@ static void agg_print_header(struct prof_dev *dev, struct agg_event *ev)
             snprintf(title, sizeof(title), "%s", agg_funcs[i].name);
         printf("%s%*s", i ? " " : "", ev->width[i], title);
     }
-    if (tp->groupby)
-        printf(" %s", tp->groupby);
     printf("\n");
 
+    if (tp->groupby) {
+        for (j = 0; j < ev->group_width; j++) printf("-");
+        printf(" ");
+    }
     for (i = 0; i < NR_AGG; i++) {
         printf("%s", i ? " " : "");
         for (j = 0; j < ev->width[i]; j++) printf("-");
-    }
-    if (tp->groupby) {
-        printf(" ");
-        for (j = 0; j < strlen(tp->groupby); j++) printf("-");
     }
     printf("\n");
 }
@@ -539,14 +551,18 @@ static void agg_print_node(void *opaque, struct latency_node *node)
         agg_print_json(ctx, ev, node, &values);
         return;
     }
+    if (tp->groupby_prog) {
+        int width;
+
+        if (tp->groupby_prog->ret_string)
+            width = printf("%-*s ", ev->group_width, (const char *)(unsigned long)node->key);
+        else
+            width = printf("%-*ld ", ev->group_width, (long)node->key);
+        if (width - 1 > ev->group_width)
+            ev->group_width = width - 1;
+    }
     for (i = 0; i < NR_AGG; i++)
         printf("%s%*lu", i ? " " : "", ev->width[i], values.v[i]);
-    if (tp->groupby_prog) {
-        if (tp->groupby_prog->ret_string)
-            printf(" %s", (const char *)(unsigned long)node->key);
-        else
-            printf(" %ld", (long)node->key);
-    }
     printf("\n");
 }
 
@@ -661,7 +677,7 @@ static const char *agg_desc[] = PROFILER_DESC("agg",
     "SYNOPSIS",
     "    Group the events, and aggregate a number of each group, like SQL:",
     "",
-    "        SELECT agg(num), groupby FROM EVENT WHERE filter",
+    "        SELECT groupby AS group, agg(num) FROM EVENT WHERE filter",
     "        GROUP BY groupby HAVING having ORDER BY orderby LIMIT N",
     "",
     "    agg(num) stands for count(num), sum(num), min(num), avg(num), p50(num),",
