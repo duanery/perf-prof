@@ -698,7 +698,7 @@ static char *sql_clause(char *attr)
 
 enum event_head_kind {
     EVT_HEAD_TRACEPOINT,   /* sys:name */
-    EVT_HEAD_PROFILER,     /* profiler[/option/...] or profiler:X (e.g., bpf:kvm_exit) */
+    EVT_HEAD_PROFILER,     /* profiler[/option/...] */
     EVT_HEAD_KPROBE,       /* kprobe:[module:]fn[+off] | kprobe:0xADDR */
     EVT_HEAD_KRETPROBE,    /* kretprobe:[module:]fn    | kretprobe:0xADDR */
     EVT_HEAD_UPROBE,       /* uprobe:binary:fn[+off]   | uprobe:binary:offset */
@@ -798,11 +798,12 @@ static int parse_event_head(char *s, struct event_head *out)
     }
 
     /*
-     * A BPF event source comes before the profilers: `-e bpf:kvm_exit' is the
-     * source, while the command `perf-prof bpf:kvm_exit' is still the profiler.
-     * It also hides a tracepoint of the same name; tracefs had a `bpf' system
-     * since a67edbf4fb6d ("bpf: add initial bpf tracepoints"), in v4.11, until
-     * 4d220ed0f814 ("bpf: remove tracepoints from bpf core"), in v4.18.
+     * A BPF event source comes before the profilers: `-e bpf:sched_rundelay' is
+     * the source. It also hides a tracepoint of the same name; tracefs had a
+     * `bpf' system since a67edbf4fb6d ("bpf: add initial bpf tracepoints"), in
+     * v4.11, until 4d220ed0f814 ("bpf: remove tracepoints from bpf core"), in
+     * v4.18. A name of the `bpf' system that is not a source falls through, and
+     * the head is parsed as before it.
      */
     if (head_starts_with(s, "bpf:", &rest)) {
         bool found;
@@ -822,11 +823,10 @@ static int parse_event_head(char *s, struct event_head *out)
 
     /* Non-probe. Determine tracepoint vs profiler.
      *
-     * A profiler name may itself contain ':' (e.g. "bpf:kvm_exit" is a single
-     * profiler name registered via MONITOR_REGISTER). So the whole head — up
-     * to the first '/' if any — must be tried against monitor_find() FIRST.
-     * Only if that fails, and the head contains ':', do we fall back to
-     * "sys:name" tracepoint parsing.
+     * A name registered via MONITOR_REGISTER is tried whole, colon or not, so
+     * the head — up to the first '/' if any — must be tried against
+     * monitor_find() FIRST. Only if that fails, and the head contains ':', do
+     * we fall back to "sys:name" tracepoint parsing.
      *
      * monitor_find() needs a null-terminated string, so temporarily terminate
      * at slash_naive and restore before returning — the input must be pristine
@@ -1308,8 +1308,8 @@ struct tp_list *tp_list_new(struct prof_dev *dev, char *event_str)
 
         /* parse_event_head leaves the input untouched. For tracepoint /
          * probe events, split sys from body by terminating the ':' between
-         * them. For profiler heads, `body` is NULL and the ':' inside
-         * "bpf:kvm_exit"-style names must be preserved as part of `sys`. */
+         * them. For profiler heads, `body` is NULL and a ':' in the name
+         * must be preserved as part of `sys`. */
         if (head.body)
             head.body[-1] = '\0';
 

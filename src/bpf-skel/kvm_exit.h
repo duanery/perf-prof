@@ -2,7 +2,7 @@
 #define __KVM_EXIT_H
 
 /*
- * The bpf:kvm_exit event.
+ * The bpf_kvm_exit event.
  *
  * Every field here is a *final* value, and this is also the type
  * expr_filter() takes, so these names are exactly the set a --filter

@@ -89,8 +89,8 @@ static int kvm_exit_select_prog(struct kvm_exit_bpf *obj)
 #endif
 
 /*
- * Configure the BPF object for @scope, before load. Shared by the bpf:kvm_exit
- * event source (ops->prepare) and by the profiler bpf:kvm_exit.
+ * Configure the BPF object for @scope, before load, for the profiler
+ * bpf_kvm_exit.
  *
  * SCOPE_CPU pairs kvm_exit with kvm_entry per cpu and follows the vcpu thread
  * through sched_switch; work_cpus[] spares the pairing on the other cpus.
@@ -127,29 +127,6 @@ static int kvm_exit_prepare(void *s, const struct bpf_event_scope *scope)
     }
     return kvm_exit_select_prog(obj);
 }
-
-/*
- * As bpf_kvm_exit_print_event() does: the exit reason by its name. The time
- * breakdown is only resolved per cpu, and 0 per process.
- */
-static void kvm_exit_print(const void *data, int size)
-{
-    const struct kvm_vcpu_event *e = data;
-
-    if (size < (int)sizeof(*e)) {
-        printf("\n");
-        return;
-    }
-    printf(" %s lat %lu runq_delay %lu offcpu_wait %lu sw %u\n",
-           find_exit_reason(e->isa, e->exit_reason), e->exit_latency,
-           e->runq_delay, e->offcpu_wait, e->switches);
-}
-
-static const struct bpf_event_ops kvm_exit_ops = {
-    .prepare = kvm_exit_prepare,
-    .print = kvm_exit_print,
-};
-BPF_EVENT_OPS(kvm_exit, &kvm_exit_ops);
 
 static int monitor_ctx_init(struct prof_dev *dev)
 {
@@ -262,7 +239,7 @@ static int bpf_kvm_exit_init(struct prof_dev *dev)
     err = kvm_exit_prepare(ctx->obj, &scope);
     if (err < 0) {
         if (err == -EOPNOTSUPP)
-            fprintf(stderr, "bpf:kvm_exit: can trace only one process\n");
+            fprintf(stderr, "bpf_kvm_exit: can trace only one process\n");
         goto failed;
     }
 
@@ -466,7 +443,7 @@ static void bpf_kvm_exit_print_event(struct prof_dev *dev, union perf_event *eve
 
     if (!(flags & OMIT_TIMESTAMP))
         prof_dev_print_time(dev, *time, stdout);
-    printf("%18s %8u    [%03d] %lu.%06lu: bpf:kvm_exit: %s lat %lu%s", comm_get(dev, raw->pid),
+    printf("%18s %8u    [%03d] %lu.%06lu: bpf_kvm_exit: %s lat %lu%s", comm_get(dev, raw->pid),
         raw->pid, cpu, *time / NSEC_PER_SEC, (*time % NSEC_PER_SEC)/1000,
         find_exit_reason(raw->isa, raw->exit_reason), raw->exit_latency, ctx->oncpu ? " " : "\n");
     if (ctx->oncpu)
@@ -562,13 +539,13 @@ static u64 bpf_kvm_exit_minevtime(struct prof_dev *dev)
     return minevtime;
 }
 
-static const char *bpf_kvm_exit_desc[] = PROFILER_DESC("bpf:kvm_exit",
+static const char *bpf_kvm_exit_desc[] = PROFILER_DESC("bpf_kvm_exit",
     "[OPTION...] [-C cpus | -p pid] [-i interval] [--perins] [--than ns] [--filter expr]",
-    "Generate bpf:kvm_exit event.",
+    "Generate bpf_kvm_exit event.",
     "",
     "SYNOPSIS",
     "    BPF tool for KVM exit latency analysis. Processes kvm_exit and kvm_entry events",
-    "    in kernel space to generate bpf:kvm_exit events with detailed latency breakdown.",
+    "    in kernel space to generate bpf_kvm_exit events with detailed latency breakdown.",
     "",
     "    Aggregates exit latency distribution (min/avg/p99/max) by exit_reason, outputs",
     "    at intervals specified by -i. Use --filter to drop events in BPF (kernel), use",
@@ -617,31 +594,31 @@ static const char *bpf_kvm_exit_desc[] = PROFILER_DESC("bpf:kvm_exit",
     "    per-process (-p pid) mode they are always 0.",
     "",
     "EXAMPLES",
-    "    "PROGRAME" bpf:kvm_exit -p 2347 -i 1000 --than 50ms",
+    "    "PROGRAME" bpf_kvm_exit -p 2347 -i 1000 --than 50ms",
     "        # Monitor VM process 2347, output every 1s, show events > 50ms",
     "",
-    "    "PROGRAME" bpf:kvm_exit -C 1-4 -i 1000 --perins",
+    "    "PROGRAME" bpf_kvm_exit -C 1-4 -i 1000 --perins",
     "        # Monitor CPUs 1-4, output per-instance stats every 1s",
     "",
-    "    "PROGRAME" bpf:kvm_exit -C 0-7 -i 1000 --filter 'exit_latency > 10000000' --than 20ms",
+    "    "PROGRAME" bpf_kvm_exit -C 0-7 -i 1000 --filter 'exit_latency > 10000000' --than 20ms",
     "        # Drop exits < 10ms in BPF, display exits > 20ms (non-HLT)",
     "",
-    "    "PROGRAME" bpf:kvm_exit -C 0-7 -i 1000 --filter 'exit_reason != 12'",
+    "    "PROGRAME" bpf_kvm_exit -C 0-7 -i 1000 --filter 'exit_reason != 12'",
     "        # Ignore HLT exits entirely, in the kernel",
     "",
-    "    "PROGRAME" bpf:kvm_exit -C 0-7 -i 1000 --filter 'exit_latency > 1000000 && switches > 0'",
+    "    "PROGRAME" bpf_kvm_exit -C 0-7 -i 1000 --filter 'exit_latency > 1000000 && switches > 0'",
     "        # Exits over 1ms that were also preempted",
     "",
-    "    "PROGRAME" bpf:kvm_exit -C 0-7 -i 1000 --filter 'runq_delay > 1000000'",
+    "    "PROGRAME" bpf_kvm_exit -C 0-7 -i 1000 --filter 'runq_delay > 1000000'",
     "        # Exits that spent over 1ms runnable, waiting for a host CPU");
-static const char *bpf_kvm_exit_argv[] = PROFILER_ARGV("bpf:kvm_exit",
+static const char *bpf_kvm_exit_argv[] = PROFILER_ARGV("bpf_kvm_exit",
     PROFILER_ARGV_OPTION,
     PROFILER_ARGV_PROFILER, "perins", "than",
     "filter     Expression filter, evaluated in the kernel",
     "detail     Display per-thread stat",
     "output2    Output the non-HLT maximum latency for each process");
 struct monitor bpf_kvm_exit = {
-    .name = "bpf:kvm_exit",
+    .name = "bpf_kvm_exit",
     .desc = bpf_kvm_exit_desc,
     .argv = bpf_kvm_exit_argv,
     .pages = 4,

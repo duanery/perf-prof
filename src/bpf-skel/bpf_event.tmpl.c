@@ -19,7 +19,7 @@
 #endif
 #include BPF_EVENT_SKEL
 
-/* kvm_exit_bpf__open() ... and struct kvm_exit_bpf, for BPF_EVENT_NAME=kvm_exit */
+/* xxx_bpf__open() ... and struct xxx_bpf, for BPF_EVENT_NAME=xxx */
 #define SKEL(x)   __PASTE(__PASTE(BPF_EVENT_NAME, _bpf), x)
 #define SKEL_T    struct __PASTE(BPF_EVENT_NAME, _bpf)
 
