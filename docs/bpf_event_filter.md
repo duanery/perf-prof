@@ -23,13 +23,13 @@ BPF 程序里预留了一个 `expr_filter()` 占位符（默认恒返回 1，即
 面向的读者是要**给新的 BPF 程序加过滤能力**、或要**改动表达式后端**的人。表达式语法本身见
 [expr.md](expr.md)。
 
-> **本文的示例全部以 `src/bpf-skel/kvm_exit.bpf.c`（`bpf:kvm_exit` 分析器）为例**，它是目前
+> **本文的示例全部以 `src/bpf-skel/kvm_exit.bpf.c`（`bpf_kvm_exit` 分析器）为例**，它是目前
 > 唯一接入这套机制的 BPF 程序，事件结构体是 `src/bpf-skel/kvm_exit.h` 里的
 > `struct kvm_vcpu_event`。文中出现的字段名（`exit_reason`、`exit_latency`、`offcpu_wait` 等）
 > 和字段偏移都来自它；换成别的 BPF 程序时，字段由该程序自己的事件结构体决定——机制本身
 > 与事件结构体无关，布局是运行时从 BTF 读出来的（见 5.3）。
 >
-> 第七节的 VM 指令与 eBPF 指令清单，均为 `perf-prof bpf:kvm_exit --filter '...' -v` 的实际
+> 第七节的 VM 指令与 eBPF 指令清单，均为 `perf-prof bpf_kvm_exit --filter '...' -v` 的实际
 > 输出，非手工构造。
 
 ## 一、为什么需要这一层
@@ -643,7 +643,7 @@ EMIT(BPF_ALU64_IMM(BPF_ARSH, BPF_ACC, bits));
 字段名写错仍然走原有诊断，带 `^` 定位并列出可用字段：
 
 ```
-$ perf-prof bpf:kvm_exit --filter 'nosuchfield == 1'
+$ perf-prof bpf_kvm_exit --filter 'nosuchfield == 1'
 nosuchfield == 1
              ^ undefined variable
 Available variables:
@@ -668,7 +668,7 @@ Available variables:
 商。拿字段当临时变量，就是拿输出的准确性换的。
 
 ⚠️ **注意**：事件可能是 BPF 程序**跨事件保留**的存储，而不是一份临时副本。写掉程序后续
-还要用的字段，会扰动之后的事件，不只是当前这一个。`bpf:kvm_exit` 就是这样：
+还要用的字段，会扰动之后的事件，不只是当前这一个。`bpf_kvm_exit` 就是这样：
 `percpu_event[]` 和 `kvm_vcpu` hashmap 里的条目在 `kvm_exit → kvm_entry` 之间持续存活
 （见 `src/bpf-skel/kvm_exit.h` 里的 `EXIT_TIME()` / `OFFCPU_ACC()` 等暂存宏）。
 
@@ -698,7 +698,7 @@ static __noinline int expr_filter(event_type *event)
 
 ## 七、实例
 
-以下全部取自 `bpf:kvm_exit`，用 `-v` 可以看到 VM 指令和 eBPF 指令两份输出。
+以下全部取自 `bpf_kvm_exit`，用 `-v` 可以看到 VM 指令和 eBPF 指令两份输出。
 
 `struct kvm_vcpu_event`（`src/bpf-skel/kvm_exit.h`）的布局，由 BTF 读出：
 
@@ -823,7 +823,7 @@ BPF: 0: r0 = r1
 第一步永远是 `-v`，它把字段表、VM 指令、eBPF 指令三样都打出来：
 
 ```bash
-perf-prof bpf:kvm_exit --filter '...' -v
+perf-prof bpf_kvm_exit --filter '...' -v
 ```
 
 按报错来源分三类：

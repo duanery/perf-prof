@@ -174,7 +174,7 @@ make
 - split-lock - x86分裂锁检测：检测跨缓存行的锁操作（Super Queue lock splits），会严重影响性能
 - misc - 杂项跟踪：跟踪内核符号注册/注销、BPF程序加载/卸载、cgroup事件、内核代码自修改等
 - nested-trace - 嵌套事件分析：分析嵌套事件（如函数调用、中断等），基于multi-trace实现
-- bpf:kvm_exit - KVM退出延迟BPF分析：在内核态处理kvm_exit和kvm_entry事件生成bpf:kvm_exit事件，提供详细的延迟分解
+- bpf_kvm_exit - KVM退出延迟BPF分析（仅此分析器，`-e bpf_kvm_exit` 不是事件源）：在内核态处理kvm_exit和kvm_entry事件，`--filter` 的表达式在 BPF 内核态执行，提供详细的延迟分解
 - event-care - 事件丢失和乱序关注：监控事件的丢失和乱序情况
 
 #### 现成工具脚本（tools/）
@@ -200,7 +200,7 @@ make
 - 内存分析：`kmemleak`,`kmemprof`,`page-faults`
 - 进程调度分析：`task-state`,`rundelay`,`oncpu`
 - I/O性能分析：`blktrace`
-- 虚拟化分析：`kvm-exit`,`kvmmmu`,`bpf:kvm_exit`
+- 虚拟化分析：`kvm-exit`,`kvmmmu`,`bpf_kvm_exit`
 - 硬件性能监控：`hwstat`,`llcstat`,`tlbstat`,`split-lock`,`ldlat-stores`,`ldlat-loads`,`breakpoint`
 - 中断与死锁：`irq-off`,`watchdog`
 - 数据分析：`sql`,`python`,`trace`
@@ -230,7 +230,7 @@ make
 - 自定义事件类：`expr`,`stat`,`hrcount`,`event-care`,`hrtimer`,`rundelay`,`nested-trace`,`syscalls`,`kmemprof`,`multi-trace`,`top`,`agg`,`kmemleak`,`trace`,`sql`,`python`
 
 **ebpf类**
-`bpf:kvm_exit`
+`bpf_kvm_exit`
 
 ### 第三步：查看帮助与文档
 
@@ -344,7 +344,6 @@ perf-prof top -h
    perf-prof list bpf                                  # 列出
    perf-prof trace -e bpf:sched_rundelay help          # 说明与字段
    -e 'bpf:sched_rundelay/rundelay>1000000/'           # 调度延迟（唤醒/被抢占到运行）>1ms，内核态过滤
-   -e 'bpf:kvm_exit/exit_reason==12/'                  # KVM 退出延迟
    ```
    `/EXPR/` 是以事件字段为变量的 C 表达式；只能采样；`-p/-t` 最多一个进程；不支持 `--cgroups`、`push=`/`pull=`。
    python/sql 可按字段使用（没有 `common_*`）：`perf-prof sql -e bpf:sched_rundelay -i 1000 --query 'SELECT comm, MAX(rundelay) FROM sched_rundelay GROUP BY comm'`。

@@ -262,7 +262,7 @@ __x64_sys_clone / fork / vfork
 
 ## 4 eBPF
 
-**用途**：`--irqs_disabled`、`--tif_need_resched` 等 BPF 过滤器（`src/filter/bpf_filter.c`）、BPF 事件源（`bpf:kvm_exit`）、表达式编译成 eBPF（`src/expr.c`），以及栈回溯里 BPF 程序的符号。
+**用途**：`--irqs_disabled`、`--tif_need_resched` 等 BPF 过滤器（`src/filter/bpf_filter.c`）、BPF 事件源（`bpf:sched_rundelay`）、`bpf_kvm_exit` 分析器、表达式编译成 eBPF（`src/expr.c`），以及栈回溯里 BPF 程序的符号。
 
 **原理**：BPF 程序先由 verifier 检查，再 JIT 成本机指令。JIT 出来的程序要通过 `bpf_jit_kallsyms` 登记为
 内核文本，才能出现在 `/proc/kallsyms`、被栈回溯识别。CO-RE 按 BTF 重定位结构体成员，成员不存在时加载失败。
@@ -330,8 +330,8 @@ BPF 程序的上下文里补齐。BPF 程序挂在 hook 上，对所有任务、
 
 #### 内核 BTF 里不一定有 uapi bpf.h 的匿名枚举
 - 内核：取决于该内核 BTF 的内容（构建时由 pahole 从 DWARF 生成），不能按版本号判断；实测 5.4.0-26-generic 的 BTF 没有 `BPF_ANY`、`BPF_NOEXIST`、`BPF_F_CURRENT_CPU`
-- 依赖：`src/bpf-skel/bpf_event.bpf.h`；`src/bpf-skel/*.bpf.c` 与模块的 `bpf_map_update_elem()`、`perf_output()`
-- 做法与后果：`vmlinux.h` 从 BTF dump，缺这些枚举时源编译失败（未声明的标识符）。它们是 uapi 取值、不会变，`bpf_event.bpf.h` 用宏定义，`vmlinux.h` 里有枚举时宏覆盖它。
+- 依赖：`src/bpf-skel/bpf_flags.bpf.h`（被 `bpf_event.bpf.h` 与 `perf_output.bpf.h` 包含）；`src/bpf-skel/*.bpf.c` 与模块的 `bpf_map_update_elem()`、`perf_output()`
+- 做法与后果：`vmlinux.h` 从 BTF dump，缺这些枚举时源编译失败（未声明的标识符）。它们是 uapi 取值、不会变，`bpf_flags.bpf.h` 用宏定义，`vmlinux.h` 里有枚举时宏覆盖它。
 
 #### 写进 PERF_EVENT_ARRAY 的 perf event 不能 inherit
 - 内核：`kernel/bpf/arraymap.c` `perf_event_fd_array_get_ptr()`；62544ce8e01c ("bpf: fix bpf_perf_event_read() helper"), in v4.4；f91840a32dee ("perf, bpf: Add BPF support to all perf_event types"), in v4.13 起由 `perf_event_read_local()` 返回 `-EOPNOTSUPP`
@@ -351,7 +351,7 @@ BPF 程序的上下文里补齐。BPF 程序挂在 hook 上，对所有任务、
 #### BPF 程序对所有任务、所有 cpu 运行
 - 内核：BPF 挂接机制，v4.4 已有
 - 依赖：`src/tep.c` `tp_evsel_new()`（`--exclude-*` 提示）、`src/bpf_event.c`（进程 scope 由源的 `ops->prepare` 实现）
-- 做法与后果：BPF 程序不受 perf event 的 pid / cgroup / `exclude_*` 约束。`-p` / `-t` 由源自己过滤（`bpf:sched_rundelay`、`bpf:kvm_exit` 把 tgid 写进 rodata），`--cgroups` 被拒绝，`--exclude-*`（含 `-G`）提示不生效。
+- 做法与后果：BPF 程序不受 perf event 的 pid / cgroup / `exclude_*` 约束。`-p` / `-t` 由源自己过滤（`bpf:sched_rundelay` 把 tgid 写进 rodata）、`bpf_kvm_exit` 分析器同样写 `filter_pid`，`--cgroups` 被拒绝，`--exclude-*`（含 `-G`）提示不生效。
 
 #### 全局数据与 bpf-to-bpf 调用
 - 内核：cc8b0b92a169 ("bpf: introduce function calls (function boundaries)"), in v4.16；5722569bb9c3 ("bpf: allow helpers access to map element values"), in v4.11；d8eca5bbb2be ("bpf: implement lookup-free direct value access for maps"), in v5.2；`/sys/kernel/btf/vmlinux`：341dfcf8d78e ("btf: expose BTF info through sysfs"), in v5.4

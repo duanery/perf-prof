@@ -15,7 +15,7 @@ KVM 虚拟机在运行期间会因为各种原因触发 VM-Exit：多数在内�
 现有工具：
 - `kvm-exit` 分析器测的是 **VM-Exit → VM-Entry** 全路径，无法区分"在
   KVM 内核态处理"和"升级到 QEMU 处理"两段
-- `bpf:kvm_exit` 同样是全路径 + BPF 依赖
+- `bpf_kvm_exit` 同样是全路径 + BPF 依赖
 
 本工具补上"**只测量升级到 QEMU 的那段耗时**"的能力，用 perf-prof python
 不依赖 BPF、也不侵入 QEMU 源码。

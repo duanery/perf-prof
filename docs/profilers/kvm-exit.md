@@ -297,16 +297,16 @@ perf-prof kvm-exit -p $(pidof qemu-system-x86_64) -i 1000
 | 32 | IABT_LOW | 指令中止(低异常级别) |
 | 36 | DABT_CURRENT | 数据中止(当前异常级别) |
 
-## 作为事件源
+## 与 BPF 事件源的区别
 
-`bpf:kvm_exit` 同时是 `-e` 的 BPF 事件源，可与其他事件一起 `trace` / `--order`；`/EXPR/` 是 `struct kvm_vcpu_event` 字段的内核态过滤表达式：
+`bpf_kvm_exit`（`perf-prof bpf_kvm_exit`）在内核里没有内置的 BPF 事件源：`kvm_exit.bpf.c`
+只编进这个分析器，`-e bpf_kvm_exit` 因此解析为分析器名字。装了名为 `bpf_kvm_exit` 的外部
+[BPF 事件模块](../tutorials/bpf-event-module.md)时，`-e bpf_kvm_exit` 才是那个模块的事件；
+命令仍是分析器，两者同名不冲突。要在其他分析器（trace、multi-trace、top 等）里用同样的数据，
+也可以直接组合 `-e kvm:kvm_exit` 等 tracepoint。
 
-```bash
-perf-prof trace -e 'bpf:kvm_exit/exit_reason==12 && exit_latency>1000000/' -C 1-4
-perf-prof trace -e bpf:kvm_exit help          # 字段与说明
-```
-
-事件按 `lat ... runq_delay ... offcpu_wait ... sw ...` 的格式打印；`-p` 时没有 runq_delay / offcpu_wait / sw，打印为 0。`-p` 最多一个进程。
+过滤器仍然走同一个后端：`--filter` 的表达式编译成 eBPF，由 `kvm_exit.bpf.c` 里的 `expr_filter()`
+在内核态求值，字段是 `struct kvm_vcpu_event`（`src/bpf-skel/kvm_exit.h`）的成员。
 
 ## 相关资源
 

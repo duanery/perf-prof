@@ -46,7 +46,7 @@ perf-prof的目标是为问题分析提供更多可能，在性能、灵活性�
 ```
 perf-prof/
 ├── src/                  # 项目源码：框架 + 所有分析器（52 个 .c 文件）
-│   ├── bpf-skel/        # BPF skeleton 程序（bpf:kvm_exit 用）
+│   ├── bpf-skel/        # BPF skeleton 程序（bpf_kvm_exit 用）
 │   ├── filter/          # 三层事件过滤器实现
 │   └── sqlite/          # SQLite 引擎和扩展（sql profiler 用）
 ├── lib/                  # 第三方基础库（多来自 Linux 内核）
@@ -130,7 +130,7 @@ perf-prof/
 
 ### `src/bpf-skel/` — BPF Skeleton
 
-- `kvm_exit.bpf.c`：目前唯一的 BPF 程序（`bpf:kvm_exit` 分析器用）
+- `kvm_exit.bpf.c`：目前唯一的 BPF 程序（`bpf_kvm_exit` 分析器用）
 - `expr_filter.bpf.h`：`DEFINE_EXPR_FILTER()` 占位符宏（见"BPF 事件源的内核态过滤"）
 - `slot_check.bpf.c`：构建期寄存器自检的被测样本，不链接进 perf-prof
 - `vmlinux.h`：内核类型定义（构建时通过 `bpftool btf dump` 生成）

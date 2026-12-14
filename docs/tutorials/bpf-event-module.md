@@ -1,6 +1,6 @@
 # 编写、编译、安装和使用你自己的 BPF 事件模块
 
-perf-prof 内置了几个 BPF 事件（`perf-prof list bpf`：`bpf:sched_rundelay`、`bpf:kvm_exit` 等），用法和 tracepoint 一样：`-e bpf:name`。
+perf-prof 内置了几个 BPF 事件（`perf-prof list bpf`：`bpf:sched_rundelay` 等），用法和 tracepoint 一样：`-e bpf:name`。
 它们随 perf-prof 一起编译，按构建机的内核类型（`vmlinux.h`）生成。当你需要：
 
 - 观察内置事件看不到的内核数据（比如被改过结构体的内核、某个厂商的调度类别）；
