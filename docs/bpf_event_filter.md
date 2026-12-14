@@ -93,8 +93,9 @@ BPF 程序把事件 `bpf_perf_event_output()` 出来，想缩小范围只能改 
       bpf_object__load() ─── libbpf 把 subprog 复制进各调用点 ──┼──► verifier
                                                               │       │
                                                               │       ▼
-                                                              │  if (expr_filter(event))
-                                                              │      perf_output(...)
+                                                              │  bpf_event_output(ctx, e)
+                                                              │   = expr_filter(e) &&
+                                                              │     perf_output(...)
 ```
 
 关键在于**注入时机**。`expr_filter()` 是 `__noinline` 函数，即 `.text` 里的一个
@@ -112,6 +113,7 @@ subprogram。它在 `bpf_object__load()` 内部才被 `bpf_object__relocate_call
 
 | 文件 | 职责 |
 |------|------|
+| `src/bpf-skel/bpf_event.bpf.h` | 每个 BPF 程序都包含它（且只包含它）：`BPF_EVENT_DESC()`、`bpf_event_output()`，并在 BPF 侧带入 `perf_output.bpf.h` 与 `expr_filter.bpf.h` |
 | `src/bpf-skel/expr_filter.bpf.h` | `DEFINE_EXPR_FILTER()` 宏、`EXPR_FILTER_FUNC` 名字。BPF 侧和用户态**共同包含**，保证名字单点定义 |
 | `src/expr.c` | `expr_to_bpf()` 后端。`CONFIG_LIBBPF` 包裹。不依赖 libbpf/BTF |
 | `src/bpf_expr_filter.c` | 全部 BPF 相关逻辑：找占位符、读 BTF 布局、安装指令 |
@@ -130,7 +132,7 @@ subprogram。它在 `bpf_object__load()` 内部才被 `bpf_object__relocate_call
 以 `kvm_exit.bpf.c` 为例：
 
 ```c
-#include "expr_filter.bpf.h"
+#include "bpf_event.bpf.h"                    /* perf_output() 与过滤都在里面 */
 
 DEFINE_EXPR_FILTER(struct kvm_vcpu_event)     /* 声明占位符 */
 
@@ -138,12 +140,16 @@ SEC("raw_tp/kvm_entry")
 int BPF_PROG(kvm_entry)
 {
     ...
-    if (expr_filter(data))                    /* 在输出前裁决 */
-        perf_output(ctx, data, sizeof(*data));
+    bpf_event_output(ctx, data);              /* 过滤 + 输出，一步到位 */
 }
 ```
 
 `DEFINE_EXPR_FILTER()` 的参数就是该程序自己的事件结构体类型，换成别的程序时改这里即可。
+
+`bpf_event_output()` 就是 `if (expr_filter(e)) perf_output(ctx, e, sizeof(*e))`，写成**宏**
+而不是内联函数：`expr_filter()` 的参数类型由 `DEFINE_EXPR_FILTER()` 给出，在
+`bpf_event.bpf.h` 里还不知道；换成 `void *` 的函数会让生成代码失去结构体布局，字段名就无法
+按 BTF 解析成偏移。代价是 `e` 被求值两次——传普通指针即可，别传有副作用的表达式。
 
 ### 4.2 用户态侧，在 open 与 load 之间
 

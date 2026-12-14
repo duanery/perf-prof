@@ -131,7 +131,10 @@ perf-prof/
 ### `src/bpf-skel/` — BPF Skeleton
 
 - `kvm_exit.bpf.c`：目前唯一的 BPF 程序（`bpf_kvm_exit` 分析器用）
+- `bpf_event.bpf.h`：每个 BPF 程序都包含它（且只包含它）：`BPF_EVENT_DESC()`、
+  `bpf_event_output()`，以及它带入的 `perf_output()` 与 `DEFINE_EXPR_FILTER()`
 - `expr_filter.bpf.h`：`DEFINE_EXPR_FILTER()` 占位符宏（见"BPF 事件源的内核态过滤"）
+- `perf_output.bpf.h` / `bpf_flags.bpf.h`：事件输出与 vmlinux.h 可能缺的 uapi 标志
 - `slot_check.bpf.c`：构建期寄存器自检的被测样本，不链接进 perf-prof
 - `vmlinux.h`：内核类型定义（构建时通过 `bpftool btf dump` 生成）
 - `kvm_exit.skel.h`：libbpf 生成的 skeleton 头文件（构建时生成）
@@ -145,7 +148,9 @@ BPF 程序生成的事件也能做**内核态**过滤：用户给的表达式被
 
 - **注入窗口**：必须在 `bpf_object__open()` 之后、`bpf_object__load()` 之前替换。subprog 是在 load 内部才被复制进各调用点的，所以替换后的指令数**可以**和占位符不同，不需要预留补丁区。
 - **占位符不能随便改**：`__noinline` + `asm volatile` 消费 `event`、不引用任何全局变量，  这几条缺一不可（各自去掉后的失败方式见该文档第六节）。
-- **给新 BPF 程序加过滤**：`.bpf.c` 里写 `DEFINE_EXPR_FILTER(struct 你的事件类型)`、在输出前 `if (expr_filter(data))`。
+- **给新 BPF 程序加过滤**：`.bpf.c` 里写 `DEFINE_EXPR_FILTER(struct 你的事件类型)`、输出时调
+  `bpf_event_output(ctx, data)`（`bpf_event.bpf.h` 提供，内部就是 `if (expr_filter(data))
+  perf_output(...)`；因为占位符的类型来自 `DEFINE_EXPR_FILTER()`，它只能是宏）。
   事件结构体须为定长 struct、成员是标量或标量数组，且位于可写内存（`.bss` 或 map value，因为表达式允许赋值）。
 - **不支持的构造要在编译期报错**，别把问题留给 verifier 报晦涩信息。
 - **内核版本判断放在生成指令之前**，且是运行时的（如有符号 `/` `%` 需 6.6+）—— perf-prof 编译一次、可能跑在任意内核上。
