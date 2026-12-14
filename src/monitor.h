@@ -691,6 +691,27 @@ perfclock_t prof_dev_list_minevtime(void);
 #define PROFILER_ARGV_PROFILER \
     "PROFILER OPTION:" \
 
+/* The help of -e: the syntax of EVENT, then "  ATTR:\n" and the ATTRs of each profiler, then EVENT_HELP_EXPR. */
+#define EVENT_HELP \
+    "Event selector. use '"PROGRAME" list' to list available tp and bpf events.\n"  \
+    "  EVENT,EVENT,...\n"                                                           \
+    "  EVENT: sys:name[/filter/ATTR/ATTR/.../]\n"                                   \
+    "         profiler[/option/ATTR/ATTR/.../]\n"                                   \
+    "         kprobe[:module]:fn[+off][/filter/ATTR/ATTR/.../]\n"                   \
+    "         kprobe:0xADDR[/filter/ATTR/ATTR/.../]\n"                              \
+    "         kretprobe[:module]:fn[/filter/ATTR/ATTR/.../]\n"                      \
+    "         kretprobe:0xADDR[/filter/ATTR/ATTR/.../]\n"                           \
+    "         uprobe:BINARY:fn[+off][/filter/ATTR/ATTR/.../]\n"                     \
+    "         uprobe:BINARY:offset[/filter/ATTR/ATTR/.../]\n"                       \
+    "         uretprobe:BINARY:fn[/filter/ATTR/ATTR/.../]\n"                        \
+    "         uretprobe:BINARY:offset[/filter/ATTR/ATTR/.../]\n"                    \
+    "         bpf:name[/EXPR/ATTR/ATTR/.../]\n"                                     \
+    "  filter: trace events filter\n"                                               \
+    "  EXPR of bpf:name: filter in the kernel, a C expression of its fields\n"
+#define EVENT_HELP_EXPR \
+    "  EXPR:\n"                                                                     \
+    "      C expression. See `"PROGRAME" expr -h` for more information."
+
 // order.c
 int order_init(struct prof_dev *dev);
 void order_deinit(struct prof_dev *dev);

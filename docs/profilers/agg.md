@@ -61,6 +61,8 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 `stack` 属性不支持（直接报错）。需要看超过阈值的事件及其栈，用 `trace` 加过滤器，如
 `perf-prof trace -e 'sched:sched_stat_runtime/runtime>1000000/stack/'`。
 
+通用属性里只支持 `batch=N`、`cpus=cpu[-cpu]`；`exec=`、`vm=`、`push=`、`pull=` 目前不支持。
+
 ### 选项
 
 - `-i, --interval <ms>`：每个周期输出一次并清零；不指定时只在退出时输出一次。

@@ -492,21 +492,7 @@ struct option main_options[] = {
 
 
     OPT_GROUP("PROFILER OPTION:"),
-    OPT_PARSE_NONEG ('e', "event", NULL,    "EVENT,...",        "Event selector. use '"PROGRAME" list' to list available tp and bpf events.\n"
-                                                                "  EVENT,EVENT,...\n"
-                                                                "  EVENT: sys:name[/filter/ATTR/ATTR/.../]\n"
-                                                                "         profiler[/option/ATTR/ATTR/.../]\n"
-                                                                "         kprobe[:module]:fn[+off][/filter/ATTR/ATTR/.../]\n"
-                                                                "         kprobe:0xADDR[/filter/ATTR/ATTR/.../]\n"
-                                                                "         kretprobe[:module]:fn[/filter/ATTR/ATTR/.../]\n"
-                                                                "         kretprobe:0xADDR[/filter/ATTR/ATTR/.../]\n"
-                                                                "         uprobe:BINARY:fn[+off][/filter/ATTR/ATTR/.../]\n"
-                                                                "         uprobe:BINARY:offset[/filter/ATTR/ATTR/.../]\n"
-                                                                "         uretprobe:BINARY:fn[/filter/ATTR/ATTR/.../]\n"
-                                                                "         uretprobe:BINARY:offset[/filter/ATTR/ATTR/.../]\n"
-                                                                "         bpf:name[/EXPR/ATTR/ATTR/.../]\n"
-                                                                "  filter: trace events filter\n"
-                                                                "  EXPR of bpf:name: filter in the kernel, a C expression of its fields\n"
+    OPT_PARSE_NONEG ('e', "event", NULL,    "EVENT,...",        EVENT_HELP
                                                                 "  ATTR:\n"
                                                                 "      stack: sample_type PERF_SAMPLE_CALLCHAIN\n"
                                                                 "      max-stack=int : sample_max_stack\n"
@@ -519,11 +505,6 @@ struct option main_options[] = {
                                                                 "      comm=EXPR: top, show COMM\n"
                                                                 "      ptr=EXPR: kmemleak, ptr field, Dflt: ptr=ptr\n"
                                                                 "      size=EXPR: kmemleak, size field, Dflt: size=bytes_alloc\n"
-                                                                "      num=EXPR: agg, the number to aggregate\n"
-                                                                "      groupby=EXPR: agg, group by a number or a string. groupby, orderby and having\n"
-                                                                "        also take a space for '=', e.g. groupby comm, having sum>10\n"
-                                                                "      orderby=count|sum|min|avg|p50|p95|p99|max|group [asc|desc]: agg, sort groups, Dflt: sum desc\n"
-                                                                "      having=EXPR: agg, print the groups whose count, sum, ..., max, group make EXPR true\n"
                                                                 "      key=EXPR: key for multiple events: top, multi-trace\n"
                                                                 "      printkey=EXPR: Print the key (e.g. printf(\"%d\", key))\n"
                                                                 "      role=EXPR: multi-trace, Bit 0: as event1, Bit 1: as event2.\n"
@@ -537,8 +518,7 @@ struct option main_options[] = {
                                                                 "      pull=chardev: pull events from chardev\n"
                                                                 "      pull=file: pull events from file\n"
                                                                 "      index=field: sql, set the index field to replace the default\n"
-                                                                "  EXPR:\n"
-                                                                "      C expression. See `"PROGRAME" expr -h` for more information."
+                                                                EVENT_HELP_EXPR
                                                                 ),
     OPT_INT_NONEG   ('F',            "freq", &env.freq,                  NULL,  "Profile at this frequency, No profile: 0"),
     OPT_STRDUP_NONEG('k',             "key", &env.key,                  "str",  "Key for series events"),

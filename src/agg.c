@@ -716,7 +716,19 @@ static const char *agg_desc[] = PROFILER_DESC("agg",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=pid/,sched:sched_stat_wait//num=delay/groupby=pid/' -i 1000");
 static const char *agg_argv[] = PROFILER_ARGV("agg",
     PROFILER_ARGV_OPTION,
-    PROFILER_ARGV_PROFILER, "event", "limit", "json");
+    PROFILER_ARGV_PROFILER, "limit", "json",
+    "event\n"
+    EVENT_HELP
+    "  ATTR:\n"
+    "      num=EXPR: the number to aggregate\n"
+    "      groupby=EXPR: group by a number or a string. groupby, orderby and having\n"
+    "        also take a space for '=', e.g. groupby comm, having sum>10\n"
+    "      orderby=count|sum|min|avg|p50|p95|p99|max|group [asc|desc]: sort groups, Dflt: sum desc\n"
+    "      having=EXPR: print the groups whose count, sum, ..., max, group make EXPR true\n"
+    "      alias=str: the unit of num\n"
+    "      batch=N: batch N events before processing, Dflt: use watermark\n"
+    "      cpus=cpu[-cpu]: attach to a different cpu list.\n"
+    EVENT_HELP_EXPR);
 static profiler agg = {
     .name = "agg",
     .desc = agg_desc,
