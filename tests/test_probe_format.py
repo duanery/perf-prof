@@ -171,18 +171,13 @@ def test_old_uprobe_at_syntax_rejected():
     _expect_parse_reject(prof, ['uprobe', 'not found', 'malformed', 'not accessible'])
 
 
-# --- "bpf:" prefix regression --------------------------------------------------
+# --- profiler name with an underscore regression -------------------------------
 
-def test_bpf_kvm_exit_is_event_source():
-    # bpf:kvm_exit is both the profiler "perf-prof bpf:kvm_exit" and a BPF event
-    # source for -e. For -e the parser must classify it as a BPF event, not
-    # TRACEPOINT / kprobe / uprobe, so the /EXPR/ part is a filter expression
-    # on struct kvm_vcpu_event and not the profiler's option string.
-    prof = PerfProf(['trace', '-e', 'bpf:kvm_exit/exit_reason==12/', '-N', '1'])
+def test_bpf_kvm_exit_profiler():
+    # bpf_kvm_exit is a profiler name (MONITOR_REGISTER, .name) that looks like
+    # a bpf: event prefix. For -e it must be resolved by monitor_find(), not
+    # reported as a missing tracepoint or through a 'bpf' prefix.
+    prof = PerfProf(['trace', '-e', 'bpf_kvm_exit', '-N', '1'])
     for std, line in prof.run(3, 0):
-        if std == PerfProf.STDERR:
-            low = line.lower()
-            assert 'bpf:kvm_exit not found' not in low, \
-                "bpf:kvm_exit misclassified as tracepoint: " + line
-            assert 'profiler bpf not found' not in low, \
-                "bpf:kvm_exit misclassified via 'bpf' prefix: " + line
+        assert not (std == PerfProf.STDERR and 'not found' in line.lower()), \
+            "bpf_kvm_exit misclassified: " + line

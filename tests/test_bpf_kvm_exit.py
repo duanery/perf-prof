@@ -12,33 +12,33 @@ def kernel_release():
     return int(major), int(minor)
 
 def test_bpf(runtime, memleak_check):
-    #perf-prof bpf:kvm_exit --order -i 5000 --perins --detail
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--perins", "--detail", "--filter", "exit_latency > 2000000"])
+    #perf-prof bpf_kvm_exit --order -i 5000 --perins --detail
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--perins", "--detail", "--filter", "exit_latency > 2000000"])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
 
 def test_bpf_order(runtime, memleak_check):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--perins", "--detail", "--order"])
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--perins", "--detail", "--order"])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)\
 
 def test_bpf_1(runtime, memleak_check):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--perins", "--detail", "-q"])
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--perins", "--detail", "-q"])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
 
 def test_bpf_2(runtime, memleak_check):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--perins", "--output2", "/dev/null"])
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--perins", "--output2", "/dev/null"])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
 
 def test_bpf_3(runtime, memleak_check):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--perins", "-p", "1"])
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--perins", "-p", "1"])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
 
 def test_bpf_4(runtime, memleak_check):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--perins", "--detail", "--than", "10ms"])
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--perins", "--detail", "--than", "10ms"])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
 
@@ -47,7 +47,7 @@ def test_bpf_4(runtime, memleak_check):
 # --filter: a C expression compiled to BPF and evaluated in the kernel.
 #
 def bpf_filter(expr, runtime, memleak_check, args=None):
-    cmdline = ["bpf:kvm_exit", "-i", "1000", "--filter", expr]
+    cmdline = ["bpf_kvm_exit", "-i", "1000", "--filter", expr]
     if args:
         cmdline.extend(args)
     prof = PerfProf(cmdline)
@@ -134,12 +134,12 @@ def test_filter_offcpu_wait_and_runq_delay(runtime, memleak_check):
 # output is a real regression. On a host without /dev/kvm no events are
 # produced and it merely exercises the compile-and-load path.
 def test_breakdown_invariant(runtime, memleak_check):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--than", "0", "--filter",
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--than", "0", "--filter",
                      'runq_delay < 0 || offcpu_wait < 0 || '
                      'runq_delay + offcpu_wait > exit_latency'])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
-        assert 'bpf:kvm_exit:' not in line, f"breakdown invariant violated: {line}"
+        assert 'bpf_kvm_exit:' not in line, f"breakdown invariant violated: {line}"
 # In -p mode switches/runq_delay/offcpu_wait are never resolved and stay 0, but
 # naming them is still a valid filter rather than an error.
 def test_filter_unresolved_fields_pid_mode(runtime, memleak_check):
@@ -167,7 +167,7 @@ def test_filter_verbose(runtime, memleak_check):
 # diagnostic, rather than producing code the verifier rejects later.
 #
 def bpf_filter_reject(expr, expected, stderr=True):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--filter", expr])
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--filter", expr])
     want = PerfProf.STDERR if stderr else PerfProf.STDOUT
     found = False
     for std, line in prof.run(3, False):
@@ -225,23 +225,23 @@ def test_filter_reject_pid_global():
 # prints a name is given.
 #
 def test_no_comm_service_without_name_options(runtime, memleak_check):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000"])
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000"])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
 
 def test_comm_service_with_than(runtime, memleak_check):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--than", "10ms"])
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--than", "10ms"])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
 
 def test_comm_service_with_perins_detail(runtime, memleak_check):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--perins", "--detail"])
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--perins", "--detail"])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
 
 # --perins without --detail aggregates per process (tgid) and prints no name,
 # so it must not pull the service in either.
 def test_no_comm_service_with_perins_only(runtime, memleak_check):
-    prof = PerfProf(["bpf:kvm_exit", "-i", "1000", "--perins"])
+    prof = PerfProf(["bpf_kvm_exit", "-i", "1000", "--perins"])
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)

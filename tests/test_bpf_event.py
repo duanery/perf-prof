@@ -51,8 +51,9 @@ def test_list():
     for std, line in PerfProf(['list']).run(3, False):
         if std == PerfProf.STDOUT:
             found.add(line.strip())
-    assert 'bpf:kvm_exit' in found
     assert 'bpf:sched_rundelay' in found
+    # bpf:kvm_exit is not built in, but it may come from an external module,
+    # so its presence is not asserted either way.
 
 def test_help():
     # help prints the description and the struct read from BTF.
@@ -157,19 +158,6 @@ def test_filter_sample_glo():
 
 
 #
-# bpf:kvm_exit as an event source: starts without VMs, no events.
-#
-def test_kvm_exit(runtime, memleak_check):
-    run_ok(['trace', '-e', 'bpf:kvm_exit', '-m', '64'], runtime, memleak_check)
-
-def test_kvm_exit_filter(runtime, memleak_check):
-    run_ok(['trace', '-e', 'bpf:kvm_exit/exit_reason==12/', '-C', '0', '-m', '64'], runtime, memleak_check)
-
-def test_kvm_exit_pid(runtime, memleak_check):
-    run_ok(['trace', '-e', 'bpf:kvm_exit', '-p', '1', '-m', '64'], runtime, memleak_check)
-
-
-#
 # What BPF events do not support is rejected at startup.
 #
 def test_reject_push():
@@ -182,9 +170,8 @@ def test_reject_counting():
     expect_error(['stat', '-e', 'bpf:sched_rundelay', '-N', '1'], 'can only be sampled')
 
 def test_reject_processes():
-    # Both sources take one process at most.
+    # A source takes one process at most.
     expect_error(['trace', '-e', 'bpf:sched_rundelay', '-p', '1,2', '-N', '1'], 'cannot trace these processes')
-    expect_error(['trace', '-e', 'bpf:kvm_exit', '-p', '1,2', '-N', '1'], 'cannot trace these processes')
 
 
 #
