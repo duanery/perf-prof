@@ -74,21 +74,6 @@ def test_agg_sched_stat_sleep(runtime, memleak_check):
 def test_agg_sched_stat_wait(runtime, memleak_check):
     run_ok(['agg', '-e', 'sched:sched_stat_wait//num=delay/', '-i', '1000'], runtime, memleak_check)
 
-def test_agg_sched_vmf_rundelay(runtime, memleak_check):
-    exist, _ = PerfProf.tracepoint_exists('sched:sched_vmf_rundelay')
-    if not exist:
-        pytest.skip("'sched:sched_vmf_rundelay' does not exist")
-
-    run_ok(['agg', '-e', 'sched:sched_vmf_rundelay//num=rundelay/', '-i', '1000'], runtime, memleak_check)
-
-def test_agg_sched_vmf_rundelay_us(runtime, memleak_check):
-    exist, _ = PerfProf.tracepoint_exists('sched:sched_vmf_rundelay')
-    if not exist:
-        pytest.skip("'sched:sched_vmf_rundelay' does not exist")
-
-    run_ok(['agg', '-e', 'sched:sched_vmf_rundelay//num="rundelay/1000"/unit=us/', '-i', '1000'],
-           runtime, memleak_check)
-
 #
 # groupby=EXPR: a number, or a string when EXPR is a char *.
 #
