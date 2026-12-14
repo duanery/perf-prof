@@ -102,6 +102,10 @@ struct tp {
     // the value of the group: a number, or a string if groupby_prog->ret_string.
     struct expr_prog *groupby_prog;
     const char *groupby;
+    // shown next to the group, the value of its first event: a number, or a
+    // string if label_prog->ret_string.
+    struct expr_prog *label_prog;
+    const char *label;
     const char *orderby;
     // compiled by agg: the variables are its aggregate functions, not event fields.
     const char *having;

@@ -665,7 +665,7 @@ static char *rm_quotes(char *s, char fill)
 
 /*
  * The SQL clauses of agg take a space as well as '=', and are matched by
- * prefix: "groupby comm", "orderby group asc", "having sum>10", or
+ * prefix: "groupby pid", "label comm", "orderby group asc", "having sum>10", or
  * "having=sum==10". Matching the keyword first keeps a '=' in the value,
  * e.g. "having sum==10", from splitting the attribute.
  *
@@ -674,7 +674,7 @@ static char *rm_quotes(char *s, char fill)
  */
 static char *sql_clause(char *attr)
 {
-    static const char *clauses[] = {"groupby", "orderby", "having"};
+    static const char *clauses[] = {"groupby", "label", "orderby", "having"};
     int i;
 
     for (i = 0; i < ARRAY_SIZE(clauses); i++) {
@@ -1463,6 +1463,13 @@ struct tp_list *tp_list_new(struct prof_dev *dev, char *event_str)
 
                     tp->groupby_prog = prog;
                     tp->groupby = value;
+                } else if (strcmp(attr, "label") == 0) {
+                    if (!fields) fields = tep__event_fields(id);
+                    if (fields)  prog = expr_compile(value, fields);
+                    if (!prog) { free(fields); goto err_out; }
+
+                    tp->label_prog = prog;
+                    tp->label = value;
                 } else if (strcmp(attr, "orderby") == 0) {
                     tp->orderby = value;
                 } else if (strcmp(attr, "having") == 0) {
@@ -1649,6 +1656,8 @@ void tp_list_free(struct tp_list *tp_list)
             expr_destroy(tp->num_prog);
         if (tp->groupby_prog)
             expr_destroy(tp->groupby_prog);
+        if (tp->label_prog)
+            expr_destroy(tp->label_prog);
         if (tp->key_prog)
             expr_destroy(tp->key_prog);
         if (tp->printkey_prog)
