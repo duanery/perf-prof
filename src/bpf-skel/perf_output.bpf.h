@@ -3,6 +3,8 @@
 
 #include <bpf/bpf_helpers.h>
 
+#include "bpf_flags.bpf.h"
+
 struct {
     __uint(type, BPF_MAP_TYPE_PERF_EVENT_ARRAY);
     __uint(key_size, sizeof(u32));

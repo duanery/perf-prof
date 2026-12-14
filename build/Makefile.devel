@@ -62,8 +62,8 @@ rules := Makefile scripts/Makefile.include scripts/Makefile.arch \
 # conventions of a BPF program (src/bpf-skel/*.bpf.h, with perf_output.bpf.h
 # and expr_filter.bpf.h included by the sources), and the template.
 perf-prof-hdrs := src/bpf_event.h src/bpf-skel/bpf_event.tmpl.c \
-                  src/bpf-skel/bpf_event.bpf.h src/bpf-skel/perf_output.bpf.h \
-                  src/bpf-skel/expr_filter.bpf.h
+                  src/bpf-skel/bpf_event.bpf.h src/bpf-skel/bpf_flags.bpf.h \
+                  src/bpf-skel/perf_output.bpf.h src/bpf-skel/expr_filter.bpf.h
 
 # The public headers of libbpf, as its own install does (lib/bpf/Makefile,
 # SRC_HDRS), except skel_internal.h, which a module must not include, and the
