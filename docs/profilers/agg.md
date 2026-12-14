@@ -16,7 +16,7 @@
 ## 基础用法
 
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][having EXPR/][orderby FUNC [asc|desc]/][alias=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][having EXPR/][orderby FUNC [asc|desc]/][unit=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
 ```
 
 对应的 SQL：
@@ -44,7 +44,7 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 | `groupby EXPR` | 分组键，可选，不写时整个事件是一组。表达式的值是 `char *` 时按**字符串**分组，否则按**数值**分组 |
 | `having EXPR` | 只输出满足 EXPR 的分组（SQL 的 HAVING）。EXPR 的变量是上表的 8 个聚合值，以及 `group`（分组键的值），如 `count>10&&p99>1000`、`group>=10` |
 | `orderby FUNC [asc\|desc]` | 分组按哪个聚合函数排列：`count\|sum\|min\|avg\|p50\|p95\|p99\|max`，不写方向时**降序**（看长尾、看总量）；`group` 按分组键的值排列，不写方向时**升序**（直方图）。默认 `sum desc` |
-| `alias=str` | `num` 的单位，写进表头：`sum(str)`、`p99(str)` 等，`count` 不带单位 |
+| `unit=str` | `num` 的单位，写进表头：`sum(str)`、`p99(str)` 等，`count` 不带单位 |
 | `/filter/` | trace event 过滤器（SQL 的 WHERE），内核拒绝时自动退到用户态过滤 |
 
 `groupby` 的字符串表达式包括：char 数组字段（如 `comm`、`prev_comm`、`rwbs`）、字符串字面量、
@@ -91,8 +91,8 @@ kworker/10:2                5            10494            0         2098        
 kworker/5:0                 2             8788         1344         4394         7444         7444         7444         7444
 ```
 
-- 数值都是 `num` 的原始单位（上例 `delay` 为 ns），需要换算就写在 `num=` 里，并用 `alias=` 标出单位：
-  `num="delay/1000"/alias=us/` 的表头是 `count sum(us) min(us) avg(us) p50(us) p95(us) p99(us) max(us)`。
+- 数值都是 `num` 的原始单位（上例 `delay` 为 ns），需要换算就写在 `num=` 里，并用 `unit=` 标出单位：
+  `num="delay/1000"/unit=us/` 的表头是 `count sum(us) min(us) avg(us) p50(us) p95(us) p99(us) max(us)`。
 - 数值按无符号输出；数值分组键按有符号输出（便于看负的返回值）。
 - 分位数是 tdigest 的估算值，样本少时接近原值，样本多时有误差。
 - 表达式出错时，数值记为 0，字符串分组记为 `Error`。
@@ -102,7 +102,7 @@ kworker/5:0                 2             8788         1344         4394        
 `--json` 不输出 SQL 行和表格，改为每个分组一行 JSON 对象（JSON Lines），`having` 与 `--limit` 照常生效：
 
 ```
-$ perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=comm/alias=us/,kmem:kmalloc//num=bytes_alloc/groupby=ksymbol(call_site)/' --limit 1 -i 1000 --json
+$ perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=comm/unit=us/,kmem:kmalloc//num=bytes_alloc/groupby=ksymbol(call_site)/' --limit 1 -i 1000 --json
 {"time":"2026-12-11 10:47:52.763356","event":"sched_stat_runtime","comm":"cpptools-srv2","count":375,"sum":15714,"min":6,"avg":41,"p50":31,"p95":83,"p99":436,"max":1001,"unit":"us"}
 {"time":"2026-12-11 10:47:52.763356","event":"kmalloc","ksymbol(call_site)":"single_open","count":605,"sum":19360,"min":32,"avg":32,"p50":32,"p95":32,"p99":32,"max":32}
 ```
@@ -113,7 +113,7 @@ $ perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=comm/al
 | `event` | 事件名，即 SQL 的 `FROM` |
 | `groupby` 表达式 | 分组值，键名就是 `groupby=` 的表达式（同表头）；字符串或有符号整数。不写 `groupby=` 时没有这个键 |
 | `count` … `max` | 8 个聚合值 |
-| `unit` | `alias=` 的单位，没写时没有这个键 |
+| `unit` | `unit=` 的单位，没写时没有这个键 |
 
 例如用 jq 取每个进程的 p99：`perf-prof agg ... --json | jq -r '[.comm, .p99] | @tsv'`。
 
@@ -135,8 +135,8 @@ perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/having=coun
 # JSON 输出，交给 jq 或脚本
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/' -i 1000 --limit 10 --json
 
-# 单位换算，alias 给出单位：表头为 count sum(us) min(us) ... max(us)
-perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=pid/alias=us/' -i 1000
+# 单位换算，unit 给出单位：表头为 count sum(us) min(us) ... max(us)
+perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=pid/unit=us/' -i 1000
 
 # 直方图：运行时长按 100us 分桶，按桶升序；只看 1ms 以下的桶
 perf-prof agg -e 'sched:sched_stat_runtime//num=runtime/groupby "runtime/100000"/orderby group/' -i 1000

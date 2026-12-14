@@ -183,7 +183,7 @@ perf-prof top -e sched:sched_wakeup//key=pid/
 perf-prof kmemleak --alloc kmem:kmalloc//ptr=ptr/size=bytes_alloc/
 
 # 数值计算
-perf-prof agg -e 'sched:sched_stat_runtime//num=(runtime/1000)/groupby=comm/alias=us/'
+perf-prof agg -e 'sched:sched_stat_runtime//num=(runtime/1000)/groupby=comm/unit=us/'
 perf-prof top -e 'sched:sched_stat_runtime//top-by=(runtime/1000)/'
 
 # 位运算

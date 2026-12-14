@@ -464,6 +464,7 @@ perf-prof top -h
 | groupby=EXPR | 分组键（数值或字符串） | agg |
 | orderby=FUNC [asc\|desc] | 分组排序：聚合函数降序，或 group 按分组键 | agg |
 | having=EXPR | 按聚合值和 group 过滤分组 | agg |
+| unit=str | num 的单位，写进表头 | agg |
 | ptr=EXPR | 指针字段 | kmemleak |
 | size=EXPR | 大小字段 | kmemleak, kmemprof |
 | batch=N | 每N个事件立即处理 | 需要实时处理事件时使用 |
@@ -689,7 +690,7 @@ filter: trace events filter
 ### 事件属性
 - `stack` - 为指定的事件打开堆栈
 - `max-stack=int` - 指定堆栈的深度
-- `alias=str` - 事件别名，只用于`hrcount`, `hrtimer`, `multi-trace`, `top`, `sql`；在`agg`中是`num`的单位，写进表头（如`sum(us)`）
+- `alias=str` - 事件别名，只用于`hrcount`, `hrtimer`, `multi-trace`, `top`, `sql`
 - `batch=N` - 每批处理N个事件，N=1表示每个事件立即处理，默认使用watermark策略。用于需要实时处理事件的场景（如读取短命进程的/proc信息）
 - `cpus=cpu[-cpu]` - 指定事件Attach到单独的cpu列表，与`-C, --cpus`指定的cpu列表取交集
 - `top-by=EXPR` - 增加top显示字段，参与输出排序，只用于`top`
@@ -701,6 +702,7 @@ filter: trace events filter
 - `groupby=EXPR` - 分组键，表达式的值是`char *`（如`comm`、`ksymbol(call_site)`）时按字符串分组，否则按数值分组，只用于`agg`
 - `orderby count|sum|min|avg|p50|p95|p99|max [asc|desc]` - 分组按聚合函数排列，不写方向时降序，默认`sum`；`orderby group` 按分组键的值，不写方向时升序（直方图），只用于`agg`
 - `having=EXPR` - 只输出满足EXPR的分组，EXPR的变量是`count`、`sum`、`min`、`avg`、`p50`、`p95`、`p99`、`max`和`group`（分组键的值），如`having count>10&&p99>1000`，只用于`agg`
+- `unit=str` - `num`的单位，写进表头（如`sum(us)`，`count`不带单位），只用于`agg`
 - `key=EXPR` - 设置关联键字段，只用于`multi-trace`, `top`
 - `printkey=EXPR` - 打印key值，使用'key'作为变量，只用于`multi-trace`, `top`（如：printkey=printf("%d",key)）
 - `role=EXPR` - 计算事件的角色，延迟关系中作为起始事件还是结束事件，Bit0置位作为起始事件，Bit1置位作为结束事件，同时置位作为中间事件，只用于`multi-trace`

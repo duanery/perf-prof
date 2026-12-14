@@ -37,12 +37,12 @@ def test_agg_sched_stat_runtime(runtime, memleak_check):
     run_ok(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/', '-i', '1000'], runtime, memleak_check)
 
 def test_agg_sched_stat_runtime_us(runtime, memleak_check):
-    run_ok(['agg', '-e', 'sched:sched_stat_runtime//num="runtime/1000"/alias=us/', '-i', '1000'],
+    run_ok(['agg', '-e', 'sched:sched_stat_runtime//num="runtime/1000"/unit=us/', '-i', '1000'],
            runtime, memleak_check)
 
-def test_agg_alias_unit(runtime, memleak_check):
-    # alias=str is the unit of num: in the titles, but not of count, nor in the SQL.
-    prof = PerfProf(['agg', '-e', 'sched:sched_stat_runtime//num="runtime/1000"/groupby=pid/alias=us/', '-i', '1000'])
+def test_agg_unit(runtime, memleak_check):
+    # unit=str is the unit of num: in the titles, but not of count, nor in the SQL.
+    prof = PerfProf(['agg', '-e', 'sched:sched_stat_runtime//num="runtime/1000"/groupby=pid/unit=us/', '-i', '1000'])
     sql = header = False
     for std, line in prof.run(runtime, memleak_check):
         result_check(std, line, runtime, memleak_check)
@@ -86,7 +86,7 @@ def test_agg_sched_vmf_rundelay_us(runtime, memleak_check):
     if not exist:
         pytest.skip("'sched:sched_vmf_rundelay' does not exist")
 
-    run_ok(['agg', '-e', 'sched:sched_vmf_rundelay//num="rundelay/1000"/alias=us/', '-i', '1000'],
+    run_ok(['agg', '-e', 'sched:sched_vmf_rundelay//num="rundelay/1000"/unit=us/', '-i', '1000'],
            runtime, memleak_check)
 
 #
@@ -316,7 +316,7 @@ def agg_json(args, runtime, memleak_check):
     return objs
 
 def test_agg_json(runtime, memleak_check):
-    objs = agg_json(['agg', '-e', 'sched:sched_stat_runtime//num="runtime/1000"/groupby=comm/alias=us/,'
+    objs = agg_json(['agg', '-e', 'sched:sched_stat_runtime//num="runtime/1000"/groupby=comm/unit=us/,'
                                   'sched:sched_switch//num=prev_prio/groupby=prev_state/having=count>=2/',
                      '-i', '1000', '--limit', '3', '--json'], runtime, memleak_check)
     for o in objs:

@@ -295,6 +295,7 @@ num=EXPR                 # 聚合的数值（agg）
 groupby=EXPR             # 按数值或字符串分组（agg）
 orderby=FUNC [asc|desc]  # 分组按聚合函数排序，降序；orderby group 按分组键（agg）
 having=EXPR              # 只输出聚合值和 group 满足 EXPR 的分组，如 count>10&&p99>1000（agg）
+unit=str                 # num 的单位，写进表头：sum(us)（agg）
 ```
 
 ## 帮助系统

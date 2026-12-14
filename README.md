@@ -291,6 +291,7 @@ num=EXPR                 # Number to aggregate (agg)
 groupby=EXPR             # Group by a number or a string (agg)
 orderby=FUNC [asc|desc]  # Sort groups by an aggregate, desc; orderby group (agg)
 having=EXPR              # Print the groups whose aggregates and group satisfy EXPR (agg)
+unit=str                 # The unit of num, in the titles: sum(us) (agg)
 ```
 
 ## Help System

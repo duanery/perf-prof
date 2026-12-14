@@ -246,11 +246,11 @@ static int monitor_ctx_init(struct prof_dev *dev)
 
         ev->tp = tp;
         for (j = 0; j < NR_AGG; j++) {
-            // "sum(us)": alias=str is the unit of num, but not of count.
+            // "sum(us)": unit=str is the unit of num, but not of count.
             int len = strlen(agg_funcs[j].name);
 
-            if (tp->alias && j != AGG_COUNT)
-                len += strlen(tp->alias) + 2;
+            if (tp->unit && j != AGG_COUNT)
+                len += strlen(tp->unit) + 2;
             ev->width[j] = len > agg_funcs[j].width ? len : agg_funcs[j].width;
         }
 
@@ -398,7 +398,7 @@ static int agg_cmp(void *opaque, const struct latency_node *a, const struct late
  * multi-trace and kvm-exit.
  *
  * agg(num) stands for the columns, count(num) ... max(num), with the unit
- * of alias=us.
+ * of unit=, e.g. sum(us).
  */
 static void agg_print_header(struct prof_dev *dev, struct agg_event *ev)
 {
@@ -431,8 +431,8 @@ static void agg_print_header(struct prof_dev *dev, struct agg_event *ev)
     for (i = 0; i < NR_AGG; i++) {
         char title[64];
 
-        if (tp->alias && i != AGG_COUNT)
-            snprintf(title, sizeof(title), "%s(%s)", agg_funcs[i].name, tp->alias);
+        if (tp->unit && i != AGG_COUNT)
+            snprintf(title, sizeof(title), "%s(%s)", agg_funcs[i].name, tp->unit);
         else
             snprintf(title, sizeof(title), "%s", agg_funcs[i].name);
         printf("%s%*s", i ? " " : "", ev->width[i], title);
@@ -492,9 +492,9 @@ static void agg_print_json(struct agg_ctx *ctx, struct agg_event *ev, struct lat
     }
     for (i = 0; i < NR_AGG; i++)
         printf(",\"%s\":%lu", agg_funcs[i].name, values->v[i]);
-    if (tp->alias) {
+    if (tp->unit) {
         printf(",\"unit\":");
-        agg_print_json_string(tp->alias);
+        agg_print_json_string(tp->unit);
     }
     printf("}\n");
 }
@@ -646,9 +646,9 @@ static void agg_help(struct help_ctx *hctx)
     for (i = 0; i < hctx->nr_list; i++) {
         struct tp *tp;
         for_each_real_tp(hctx->tp_list[i], tp, j) {
-            printf("%s:%s/%s/num=%s/groupby=%s/having=%s/orderby=%s/alias=%s/", tp->sys, tp->name,
+            printf("%s:%s/%s/num=%s/groupby=%s/having=%s/orderby=%s/unit=%s/", tp->sys, tp->name,
                    tp->filter&&tp->filter[0]?tp->filter:".", tp->num?:".", tp->groupby?:".",
-                   tp->having?:".", tp->orderby?:".", tp->alias?:".");
+                   tp->having?:".", tp->orderby?:".", tp->unit?:".");
             if (i != hctx->nr_list - 1 ||
                 j != hctx->tp_list[i]->nr_tp - 1)
                 printf(",");
@@ -695,19 +695,19 @@ static const char *agg_desc[] = PROFILER_DESC("agg",
     "        having EXPR   Print the groups whose count, sum, min, avg, p50, p95,",
     "                      p99, max and group make EXPR true, e.g. count>10&&",
     "                      p99>1000, group>=10, strncmp(group,\"kworker\",7)==0.",
-    "        alias=str     The unit of num, shown in the titles: sum(str), ...",
+    "        unit=str      The unit of num, shown in the titles: sum(str), ...",
     "",
     "    --limit N prints the first N groups of each event. The groups are printed",
     "    and cleared every interval, or once at exit without -i.",
     "",
     "    --json prints a JSON object per group, one per line, instead of the SQL",
     "    and the table: time, event, the group keyed by groupby=EXPR, count, sum,",
-    "    ..., max, and unit if alias= is set.",
+    "    ..., max, and unit if unit= is set.",
     "",
     "EXAMPLES",
     "    "PROGRAME" agg -e sched:sched_stat_runtime help",
     "    "PROGRAME" agg -e sched:sched_stat_runtime//num=runtime/ -C 0 -i 1000",
-    "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=\"runtime/1000\"/alias=us/' -C 0 -i 1000",
+    "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=\"runtime/1000\"/unit=us/' -C 0 -i 1000",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=comm/orderby=p99/' -i 1000 --limit 10",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby comm/having count>100/' -i 1000",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby \"runtime/1000000\"/orderby group/' -i 1000",
@@ -725,7 +725,7 @@ static const char *agg_argv[] = PROFILER_ARGV("agg",
     "        also take a space for '=', e.g. groupby comm, having sum>10\n"
     "      orderby=count|sum|min|avg|p50|p95|p99|max|group [asc|desc]: sort groups, Dflt: sum desc\n"
     "      having=EXPR: print the groups whose count, sum, ..., max, group make EXPR true\n"
-    "      alias=str: the unit of num\n"
+    "      unit=str: the unit of num\n"
     "      batch=N: batch N events before processing, Dflt: use watermark\n"
     "      cpus=cpu[-cpu]: attach to a different cpu list.\n"
     EVENT_HELP_EXPR);

@@ -21,7 +21,7 @@
 
 ## 基础用法
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][having EXPR/][orderby FUNC [asc|desc]/][alias=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][having EXPR/][orderby FUNC [asc|desc]/][unit=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
 ```
 
 等价的 SQL：
@@ -41,7 +41,7 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 ### PROFILER OPTION
 - `-e, --event <EVENT,...>`: 事件选择器，多个事件用','分隔，每个事件各自聚合、各自输出
 - `--limit <N>`: 每个事件只输出排序后的前N组
-- `--json`: 每个分组输出一行 JSON（JSON Lines），键为 `time`、`event`、分组（键名是 `groupby=` 的表达式）、`count`…`max`、`unit`（有 `alias=` 时），便于 jq/脚本处理
+- `--json`: 每个分组输出一行 JSON（JSON Lines），键为 `time`、`event`、分组（键名是 `groupby=` 的表达式）、`count`…`max`、`unit`（有 `unit=` 时），便于 jq/脚本处理
 
 ### 事件属性
 - `/num=EXPR/`: 要聚合的数值，**必填**。可在表达式里换算单位，如 `num=runtime/1000`
@@ -52,7 +52,7 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
   事件字段不能用（按字段过滤用 `/filter/`）。先 HAVING 再 `--limit`
 - `/orderby FUNC [asc|desc]/`: 分组按聚合函数排序，不写方向时降序，默认 `sum`；`orderby group` 按分组键的值排，
   不写方向时升序，配合数值分组键就是直方图
-- `/alias=str/`: `num` 的单位，写进表头（`sum(us)`、`p99(us)`…，`count` 不带单位）
+- `/unit=str/`: `num` 的单位，写进表头（`sum(us)`、`p99(us)`…，`count` 不带单位）
 
 ## 输出
 
@@ -71,7 +71,7 @@ kworker/4:1                 4             8741            0         2185        
 - `count`: 该组事件次数
 - `sum`/`avg`: 总量与均值，判断谁贡献最多
 - `p95`/`p99`/`max`: 长尾，`p99` 远大于 `p50` 说明有偶发的大值
-- 单位与 `num` 表达式相同（`delay`、`runtime` 为 ns）；换算后用 `alias=` 标出单位，如 `num="delay/1000"/alias=us/`
+- 单位与 `num` 表达式相同（`delay`、`runtime` 为 ns）；换算后用 `unit=` 标出单位，如 `num="delay/1000"/unit=us/`
 
 ### 解读要点
 - 分位数是 tdigest 估算值，`count` 小时分位接近离散的原值
@@ -108,7 +108,7 @@ perf-prof agg -e 'kmem:kmalloc//num=bytes_alloc/groupby=ksymbol(call_site)/order
 perf-prof agg -e 'block:block_rq_complete//num=nr_sector/groupby=rwbs/orderby=count/' -i 1000
 
 # 多事件：每个进程的运行时长和等待时长（us）
-perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=pid/alias=us/,sched:sched_stat_wait//num="delay/1000"/groupby=pid/alias=us/' -i 1000 --limit 10
+perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=pid/unit=us/,sched:sched_stat_wait//num="delay/1000"/groupby=pid/unit=us/' -i 1000 --limit 10
 
 # BPF 事件源：按进程名看调度延迟长尾
 perf-prof agg -e 'bpf:sched_rundelay//num=rundelay/groupby=comm/orderby=p99/' -i 1000 --limit 10

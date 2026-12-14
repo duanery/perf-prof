@@ -105,6 +105,8 @@ struct tp {
     const char *orderby;
     // compiled by agg: the variables are its aggregate functions, not event fields.
     const char *having;
+    // the unit of num, e.g. us.
+    const char *unit;
 
     // multi-trace profiler
     // unsigned long tp_get_key(struct tp *tp, ...)
