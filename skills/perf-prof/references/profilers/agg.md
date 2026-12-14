@@ -21,12 +21,12 @@
 
 ## 基础用法
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][having EXPR/][orderby FUNC [asc|desc]/][unit=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][label EXPR/][having EXPR/][orderby FUNC [asc|desc]/][unit=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
 ```
 
 等价的 SQL：
 ```sql
-SELECT groupby AS group, agg(num) FROM EVENT WHERE filter
+SELECT groupby AS group, label AS label, agg(num) FROM EVENT WHERE filter
 GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 -- agg(num) = count(num), sum(num), min(num), avg(num), p50(num), p95(num), p99(num), max(num)
 ```
@@ -47,16 +47,18 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 - `/num=EXPR/`: 要聚合的数值，**必填**。可在表达式里换算单位，如 `num=runtime/1000`
 - `/groupby=EXPR/`: 分组键，可选，不写时整个事件为一组。表达式的值是 `char *` 时按字符串分组
   （char 数组字段如 `comm`/`rwbs`，`ksymbol(addr)`、`comm_get(pid)`、`syscall_name(id)` 等函数），否则按数值分组（`pid`、`_cpu`、`(a<<32)|b`）。只支持单键
-- `/having EXPR/`: 只输出满足 EXPR 的分组（SQL 的 HAVING），变量是 8 个聚合值 `count`/`sum`/`min`/`avg`/`p50`/`p95`/`p99`/`max`
-  和 `group`（分组键的值），如 `having count>10&&p99>1000`、`having group>=10`、`having strncmp(group,"kworker",7)==0`。
-  事件字段不能用（按字段过滤用 `/filter/`）。先 HAVING 再 `--limit`
-- `/orderby FUNC [asc|desc]/`: 分组按聚合函数排序，不写方向时降序，默认 `sum`；`orderby group` 按分组键的值排，
-  不写方向时升序，配合数值分组键就是直方图
+- `/label=EXPR/`: 紧跟在分组列后的一列，**不是**分组维度，每组取第一个事件的值（字符串或数值），
+  如 `groupby=pid/label comm`、`groupby comm/label=pid`。有 `groupby` 才能用
+- `/having EXPR/`: 只输出满足 EXPR 的分组（SQL 的 HAVING），变量是 8 个聚合值 `count`/`sum`/`min`/`avg`/`p50`/`p95`/`p99`/`max`、
+  `group`（分组键的值）和 `label`（label 列的值），如 `having count>10&&p99>1000`、`having group>=10`、
+  `having strncmp(group,"kworker",7)==0`。事件字段不能用（按字段过滤用 `/filter/`）。先 HAVING 再 `--limit`
+- `/orderby FUNC [asc|desc]/`: 分组按聚合函数排序，不写方向时降序，默认 `sum`；`orderby group` 按分组键的值排、
+  `orderby label` 按 label 列的值排，不写方向时升序，配合数值分组键就是直方图
 - `/unit=str/`: `num` 的单位，写进表头（`sum(us)`、`p99(us)`…，`count` 不带单位）
 
 ## 输出
 
-每个事件一块：先一行该事件的 SQL（`FROM` 后是事件名，不含 sys，同 `sql` 的表名），再是分组表，分组列在最前（和 `multi-trace`、`kvm-exit` 的键列一致）。
+每个事件一块：先一行该事件的 SQL（`FROM` 后是事件名，不含 sys，同 `sql` 的表名），再是分组表，分组列在最前（和 `multi-trace`、`kvm-exit` 的键列一致），`label` 列紧随其后；字符串列标题不足 20 按 20 起宽度。
 
 ```
 SELECT comm AS group, agg(delay) FROM sched_stat_wait GROUP BY comm ORDER BY max DESC LIMIT 5

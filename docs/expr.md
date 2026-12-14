@@ -22,7 +22,8 @@ ptr=EXPR        # 指针字段表达式
 size=EXPR       # 大小字段表达式
 num=EXPR        # 数值分布表达式
 groupby=EXPR    # agg 的分组键，值为 char * 时按字符串分组
-having=EXPR     # agg 的分组过滤, 变量是 count、sum、min、avg、p50、p95、p99、max 和 group，如：having=count>10&&p99>1000
+label=EXPR      # agg 的分组列后面的一列（每组第一个事件的值，非分组维度），值为 char * 时为字符串
+having=EXPR     # agg 的分组过滤, 变量是 count、sum、min、avg、p50、p95、p99、max、group 和 label，如：having=count>10&&p99>1000
 role=EXPR       # 事件角色表达式
 ```
 

@@ -16,13 +16,13 @@
 ## 基础用法
 
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][having EXPR/][orderby FUNC [asc|desc]/][unit=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][label EXPR/][having EXPR/][orderby FUNC [asc|desc]/][unit=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
 ```
 
 对应的 SQL：
 
 ```sql
-SELECT groupby AS group, agg(num) FROM EVENT WHERE filter
+SELECT groupby AS group, label AS label, agg(num) FROM EVENT WHERE filter
 GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 ```
 
@@ -42,8 +42,9 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 |------|------|
 | `num=EXPR` | 要聚合的数值，必填。EXPR 是 C 表达式，可做单位换算，如 `num=runtime/1000` |
 | `groupby EXPR` | 分组键，可选，不写时整个事件是一组。表达式的值是 `char *` 时按**字符串**分组，否则按**数值**分组 |
-| `having EXPR` | 只输出满足 EXPR 的分组（SQL 的 HAVING）。EXPR 的变量是上表的 8 个聚合值，以及 `group`（分组键的值），如 `count>10&&p99>1000`、`group>=10` |
-| `orderby FUNC [asc\|desc]` | 分组按哪个聚合函数排列：`count\|sum\|min\|avg\|p50\|p95\|p99\|max`，不写方向时**降序**（看长尾、看总量）；`group` 按分组键的值排列，不写方向时**升序**（直方图）。默认 `sum desc` |
+| `label EXPR` | 紧跟在分组列后面的一列，**不是**分组维度：每组取**第一个事件**的值，可以是字符串或数值，如 `groupby=pid/label=comm`、`groupby=comm/label=pid`。有 `groupby` 才能用。每个周期重新取，进程改名后下一周期就显示新名字 |
+| `having EXPR` | 只输出满足 EXPR 的分组（SQL 的 HAVING）。EXPR 的变量是上表的 8 个聚合值，以及 `label`（`label` 列的值），如 `count>10&&p99>1000` |
+| `orderby FUNC [asc\|desc]` | 分组按哪个聚合函数排列：`count\|sum\|min\|avg\|p50\|p95\|p99\|max`，不写方向时**降序**（看长尾、看总量）；`group` 按分组键的值排列，`label` 按 `label` 列的值排列，不写方向时都**升序**（直方图）。默认 `sum desc` |
 | `unit=str` | `num` 的单位，写进表头：`sum(str)`、`p99(str)` 等，`count` 不带单位 |
 | `/filter/` | trace event 过滤器（SQL 的 WHERE），内核拒绝时自动退到用户态过滤 |
 
@@ -51,11 +52,15 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 返回字符串的函数（`ksymbol(addr)`、`comm_get(pid)`、`syscall_name(id)`、`exit_reason_str(isa, val)`）。
 数值表达式可以是任意计算，如 `pid`、`_cpu`、`(a<<32)|b`。只支持一个分组键，多个维度用位运算拼成一个数值。
 
-`having` 的变量是 8 个聚合值和 `group`，事件字段和 `_cpu`、`_pid` 都不能用：按字段过滤是 WHERE，写在 `/filter/`。
-按分组键的值过滤则用 `group`：数值分组键是有符号整数；字符串分组键是 char 数组，只能用字符串函数比较，
-如 `strncmp(group,"kworker",7)==0`（最多看前 255 字节）。不写 `groupby` 时，`having` 过滤整个事件这一组，`group` 不可用。
+`label` 的表达式和 `groupby` 一样，可以是字符串或数值表达式，但只支持一个分组键，`label` 不是第二个维度：
+用它把 `groupby=pid` 的分组补上 comm（`label=comm` 或 `label=comm_get(pid)`），或者把 `groupby=comm` 的分组补上 pid。
+没有 `groupby` 时 `label` 报错。
 
-`groupby`、`orderby`、`having` 后面可以用空格代替 `=`（更接近 SQL），如 `groupby comm/having count>10/orderby p99/`；
+`having` 的变量是 8 个聚合值、`group` 和 `label`，事件字段和 `_cpu`、`_pid` 都不能用：按字段过滤是 WHERE，写在 `/filter/`。
+按分组键的值过滤则用 `group`，按 `label` 列的值过滤用 `label`：数值是有符号整数；字符串是 char 数组，只能用字符串函数比较，
+如 `strncmp(group,"kworker",7)==0`、`strncmp(label,"kworker",7)==0`（最多看前 255 字节）。不写 `groupby` 时，`having` 过滤整个事件这一组，`group` 和 `label` 都不可用；不写 `label` 时 `label` 不可用。
+
+`groupby`、`label`、`orderby`、`having` 后面可以用空格代替 `=`（更接近 SQL），如 `groupby comm/having count>10/orderby p99/`；
 `=` 也照旧可用，两者的值里都可以有 `=`（如 `having count==1`）。`num=` 只接受 `=`。
 
 `stack` 属性不支持（直接报错）。需要看超过阈值的事件及其栈，用 `trace` 加过滤器，如
@@ -72,11 +77,13 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 
 ### 多个事件
 
-多个事件用 `,` 分隔，各自写自己的 `num`、`groupby`、`orderby`，分别聚合、分别输出，`--limit` 对每个事件分别生效。
+多个事件用 `,` 分隔，各自写自己的 `num`、`groupby`、`label`、`orderby`，分别聚合、分别输出，`--limit` 对每个事件分别生效。
 
 ## 输出
 
-每个事件先输出一行它的 SQL（`FROM` 后是事件名，不含 sys，与 `sql` 分析器的表名相同），再输出分组表；分组列（如果有）在最前面，和 `multi-trace`、`kvm-exit` 的键列一致；列宽从 `strlen(groupby)`（不足 20 按 20）起，取打印过的最宽分组，长字符串不会打乱对齐。
+每个事件先输出一行它的 SQL（`FROM` 后是事件名，不含 sys，与 `sql` 分析器的表名相同），再输出分组表；分组列（如果有）在最前面，和 `multi-trace`、`kvm-exit` 的键列一致，`label` 列紧随其后。
+列宽从标题 `strlen(groupby)`、`strlen(label)` 起，取打印过的最宽值；字符串列的标题不足 20 按 20，数值列没有 20 的下限，
+长字符串不会打乱对齐。
 
 ```
 $ perf-prof agg -e 'sched:sched_stat_wait//num=delay/groupby=comm/orderby=max/' --limit 5
@@ -112,6 +119,7 @@ $ perf-prof agg -e 'sched:sched_stat_runtime//num="runtime/1000"/groupby=comm/un
 | `time` | 本周期的输出时间，同一周期的所有分组相同 |
 | `event` | 事件名，即 SQL 的 `FROM` |
 | `groupby` 表达式 | 分组值，键名就是 `groupby=` 的表达式（同表头）；字符串或有符号整数。不写 `groupby=` 时没有这个键 |
+| `label` 表达式 | `label` 列的值，键名就是 `label=` 的表达式（同表头）；字符串或有符号整数。不写 `label=` 时没有这个键 |
 | `count` … `max` | 8 个聚合值 |
 | `unit` | `unit=` 的单位，没写时没有这个键 |
 
