@@ -4,10 +4,10 @@
  * (sched_wakeup, sched_wakeup_new, or switched out still runnable by
  * sched_switch) to the sched_switch that switches it in.
  *
- * Everything a BPF event source needs is here: the perf_events map and
- * perf_output() from perf_output.bpf.h, BPF_EVENT_DESC(), the filter
- * placeholder DEFINE_EXPR_FILTER() naming the event struct, and the whole
- * struct output at once. Tracing a process is configured by
+ * Everything a BPF event source needs is here: BPF_EVENT_DESC(), the filter
+ * placeholder DEFINE_EXPR_FILTER() naming the event struct, and
+ * bpf_event_output(), the whole struct at once -- the perf_events map and
+ * both of those come from bpf_event.bpf.h. Tracing a process is configured by
  * src/bpf_sched_rundelay.c. See src/bpf_event.c.
  */
 #include "vmlinux.h"
@@ -16,8 +16,6 @@
 #include <bpf/bpf_tracing.h>
 
 #include "sched_rundelay.h"
-#include "perf_output.bpf.h"
-#include "expr_filter.bpf.h"
 #include "bpf_event.bpf.h"
 
 BPF_EVENT_DESC("Scheduling delay: from wakeup, wakeup_new or preemption to running.");
@@ -161,8 +159,7 @@ int BPF_PROG(sched_switch, bool preempt, struct task_struct *prev, struct task_s
     BPF_CORE_READ_STR_INTO(&e->comm, next, comm);
     bpf_map_delete_elem(&runnable, &pid);
 
-    if (expr_filter(e))
-        perf_output(ctx, e, sizeof(*e));
+    bpf_event_output(ctx, e);
     return 0;
 }
 

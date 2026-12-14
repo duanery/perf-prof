@@ -4,8 +4,7 @@
 #include <bpf/bpf_tracing.h>
 
 #include "kvm_exit.h"
-#include "perf_output.bpf.h"
-#include "expr_filter.bpf.h"
+#include "bpf_event.bpf.h"
 
 #define MAX_CPUS 4096
 #define MAX_VCPUS 8192
@@ -22,8 +21,8 @@ struct {
     __type(value, struct kvm_vcpu_event);
 } kvm_vcpu SEC(".maps");
 
-/* Kernel-side expression filter for the kvm_vcpu_event event source.
- * See expr_filter.bpf.h. */
+/* Kernel-side expression filter for the kvm_vcpu_event event source; both
+ * it and the output are used through bpf_event.bpf.h. */
 DEFINE_EXPR_FILTER(struct kvm_vcpu_event)
 
 static __always_inline int kvm_exit_oncpu(u32 exit_reason, u32 isa)
@@ -185,8 +184,7 @@ int BPF_PROG(kvm_entry) // int vcpu_id | unsigned long vcpu_pc
             data->runq_delay = 0;
             data->offcpu_wait = 0;
         }
-        if (expr_filter(data))
-            perf_output(ctx, data, sizeof(*data));
+        bpf_event_output(ctx, data);
     }
     data->switches = 0;
     return 0;
@@ -375,8 +373,7 @@ int BPF_PROG(kvm_entry_pid) // int vcpu_id | unsigned long vcpu_pc
          * The map entry only exists once kvm_exit_track_pid() has run, which
          * is why no exit-time validity check is needed.
          */
-        if (expr_filter(data))
-            perf_output(ctx, data, sizeof(*data));
+        bpf_event_output(ctx, data);
     }
     return 0;
 }

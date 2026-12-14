@@ -19,8 +19,37 @@
     const volatile char BPF_EVENT_DESC_VAR[] = desc
 #endif
 
-/* The uapi flags a vmlinux.h may lack; a source needs them, as does every
- * program that outputs through perf_output(). */
-#include "bpf_flags.bpf.h"
+/*
+ * Every BPF program of perf-prof produces events, and every event goes the
+ * same way: verdict of the user's expression, then out to userspace. Both are
+ * pulled in here, so a program includes bpf_event.bpf.h and nothing else, and
+ * with them the uapi flags a vmlinux.h may lack (bpf_flags.bpf.h), which
+ * perf_output() and a source's own map updates both need.
+ *
+ * Only on the BPF side: userspace includes this header too, and the helpers
+ * these two define are a BPF-only concept.
+ */
+#ifdef __BPF__
+#include "perf_output.bpf.h"
+#include "expr_filter.bpf.h"
+
+/*
+ * Output one event, if the kernel-side expression filter lets it through:
+ *
+ *     bpf_event_output(ctx, e);
+ *
+ * A macro, not a function, because expr_filter() is declared by
+ * DEFINE_EXPR_FILTER() against the event type of this program, which is not
+ * known here; a function would have to take a void *, and the generated code
+ * would have no struct layout to resolve field names against. Read it as an
+ * inline function of the event -- `event' is evaluated twice, which is how
+ * the size is taken, so pass a plain pointer, as the call sites do.
+ */
+#define bpf_event_output(ctx, event)                                    \
+    do {                                                                \
+        if (expr_filter(event))                                         \
+            perf_output((ctx), (event), sizeof(*(event)));              \
+    } while (0)
+#endif
 
 #endif
