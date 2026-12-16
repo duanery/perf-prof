@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #ifndef _ASM_X86_PVCLOCK_ABI_H
 #define _ASM_X86_PVCLOCK_ABI_H
-#ifndef __ASSEMBLY__
+#ifndef __ASSEMBLER__
 
 /*
  * These structs MUST NOT be changed.
@@ -32,17 +32,17 @@ struct pvclock_vcpu_time_info {
 	s8    tsc_shift;
 	u8    flags;
 	u8    pad[2];
-} /*__attribute__((packed))*/; /* 32 bytes */
+} /*__attribute__((__packed__))*/; /* 32 bytes */
 
 struct pvclock_wall_clock {
 	u32   version;
 	u32   sec;
 	u32   nsec;
-} /*__attribute__((packed))*/;
+} /*__attribute__((__packed__))*/;
 
 #define PVCLOCK_TSC_STABLE_BIT	(1 << 0)
 #define PVCLOCK_GUEST_STOPPED	(1 << 1)
 /* PVCLOCK_COUNTS_FROM_ZERO broke ABI and can't be used anymore. */
 #define PVCLOCK_COUNTS_FROM_ZERO (1 << 2)
-#endif /* __ASSEMBLY__ */
+#endif /* __ASSEMBLER__ */
 #endif /* _ASM_X86_PVCLOCK_ABI_H */
