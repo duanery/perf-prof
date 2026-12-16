@@ -236,6 +236,26 @@ def test_agg_multiple_events(runtime, memleak_check):
                          'sched:sched_switch//num=prev_prio/groupby=prev_state/orderby=count/',
             '-i', '1000', '--limit', '5'], runtime, memleak_check)
 
+def test_agg_than(runtime, memleak_check):
+    # --than N prints each event whose num is greater than N, beside the table.
+    def run(than, than_ns):
+        nr = 0
+        prof = PerfProf(['agg', '-e', 'sched:sched_stat_runtime//num=runtime/', '-i', '1000', '--than', than])
+        for std, line in prof.run(runtime, memleak_check):
+            result_check(std, line, runtime, memleak_check)
+            if std != PerfProf.STDOUT:
+                continue
+            fields = line.split()
+            if 'sched:sched_stat_runtime:' in line:
+                runtime_ns = [f for f in fields if f.startswith('runtime=')][0]
+                assert int(runtime_ns[len('runtime='):]) > than_ns, line
+                nr += 1
+        return nr
+
+    assert run('1ns', 1)
+    # No sched_stat_runtime sample is longer than a second.
+    assert not run('1s', 1000000000)
+
 #
 # having=EXPR over the aggregates of a group.
 #

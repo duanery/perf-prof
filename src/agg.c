@@ -740,7 +740,8 @@ static void agg_sample(struct prof_dev *dev, union perf_event *event, int cpu, i
             an->label = (long)"Error";
     }
 
-    if (env->verbose >= VERBOSE_EVENT) {
+    if (env->verbose >= VERBOSE_EVENT ||
+        (env->greater_than && num > env->greater_than)) {
         if (dev->print_title) prof_dev_print_time(dev, data->time, stdout);
         tep__update_comm(NULL, data->tid_entry.tid);
         tp_print_event(tp, data->time, data->cpu_entry.cpu, data->tid_entry.tid,
@@ -834,7 +835,7 @@ static const char *agg_desc[] = PROFILER_DESC("agg",
     "    "PROGRAME" agg -e 'sched:sched_stat_runtime//num=runtime/groupby=pid/,sched:sched_stat_wait//num=delay/groupby=pid/' -i 1000");
 static const char *agg_argv[] = PROFILER_ARGV("agg",
     PROFILER_ARGV_OPTION,
-    PROFILER_ARGV_PROFILER, "limit", "json",
+    PROFILER_ARGV_PROFILER, "limit", "json", "than",
     "event\n"
     EVENT_HELP
     "  ATTR:\n"

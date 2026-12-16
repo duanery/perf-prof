@@ -21,7 +21,7 @@
 
 ## 基础用法
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][label EXPR/][having EXPR/][orderby FUNC [asc|desc]/][unit=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][label EXPR/][having EXPR/][orderby FUNC [asc|desc]/][unit=str/]'[,EVENT...] [-i INT] [--limit N] [--json] [--than N]
 ```
 
 等价的 SQL：
@@ -41,6 +41,7 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 ### PROFILER OPTION
 - `-e, --event <EVENT,...>`: 事件选择器，多个事件用','分隔，每个事件各自聚合、各自输出
 - `--limit <N>`: 每个事件只输出排序后的前N组
+- `--than <N>`: `num` 超过 N（s/ms/us/ns，默认 ns）的事件单独打印一行原始事件，在表格之外；`num` 聚合后就看不出单条长事件，用它可以还原
 - `--json`: 每个分组输出一行 JSON（JSON Lines），键为 `time`、`event`、分组（键名是 `groupby=` 的表达式）、`count`…`max`、`unit`（有 `unit=` 时），便于 jq/脚本处理
 
 ### 事件属性

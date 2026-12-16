@@ -16,7 +16,7 @@
 ## 基础用法
 
 ```bash
-perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][label EXPR/][having EXPR/][orderby FUNC [asc|desc]/][unit=str/]'[,EVENT...] [-i INT] [--limit N] [--json]
+perf-prof agg [OPTION...] -e 'EVENT/filter/num=EXPR/[groupby EXPR/][label EXPR/][having EXPR/][orderby FUNC [asc|desc]/][unit=str/]'[,EVENT...] [-i INT] [--limit N] [--json] [--than N]
 ```
 
 对应的 SQL：
@@ -73,6 +73,8 @@ GROUP BY groupby HAVING having ORDER BY orderby [ASC|DESC] LIMIT N
 - `-i, --interval <ms>`：每个周期输出一次并清零；不指定时只在退出时输出一次。
 - `--limit <N>`：每个事件只输出排序后的前 N 组。有 `having` 时是满足 `having` 的前 N 组。
 - `--json`：以 JSON 输出，见下文"JSON 输出"。
+- `--than <N>`：`num` 超过 N（单位 s/ms/us/ns，默认 ns）的事件单独打印一行原始事件，在表格之外。
+  `num` 聚合后就消失了，单条长事件会被总和淹没，用它可以看清是哪些事件长。
 - `-C`、`-p`、`-t`、`--cgroups` 等公共选项照常使用。
 
 ### 多个事件
@@ -180,4 +182,5 @@ perf-prof agg -e 'bpf:sched_rundelay//num=rundelay/groupby=comm/orderby=p99/' -i
 | `num-dist -e 'EVENT//num=X/'` | `agg -e 'EVENT//num=X/'`，多了 p50、p95 两列 |
 | `--perins` | `groupby=_cpu`（按 CPU）或 `groupby=_pid`（按进程） |
 | `--heatmap` | 去掉 |
-| `-g` / `stack`、`--than` | 用 `trace` 加过滤器 |
+| `-g` / `stack` | 用 `trace` 加过滤器 |
+| `--than` | 保留，打印 `num` 超过阈值的事件 |
