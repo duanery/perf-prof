@@ -12,18 +12,6 @@
 PHONY := __build
 __build:
 
-ifeq ($(V),1)
-  quiet =
-  Q =
-else
-  quiet=quiet_
-  Q=@
-endif
-
-ifneq ($(findstring s,$(firstword $(MAKEFLAGS))),)
-  quiet=silent_
-endif
-
 build-dir := $(srctree)/build
 
 # Define $(fixdep) for dep-cmd function
@@ -67,6 +55,7 @@ quiet_cmd_mkdir = MKDIR   $(dir $@)
 quiet_cmd_clean = CLEAN   $(dir)
       cmd_clean = $(RM) -f $(2) 
 	 _clean = @set -e; $(echo-cmd) $(cmd_$(1))
+
 # Compile command
 quiet_cmd_cc_o_c = CC      $@
       cmd_cc_o_c = $(CC) $(c_flags) -c -o $@ $<
@@ -172,6 +161,10 @@ objprefix    := $(subst ./,,$(OUTPUT)$(dir)/)
 obj-y        := $(addprefix $(objprefix),$(obj-y))
 subdir-obj-y := $(addprefix $(objprefix),$(subdir-obj-y))
 
+# Separate out test log files from real build objects.
+test-y       := $(filter %_log, $(obj-y))
+obj-y        := $(filter-out %_log, $(obj-y))
+
 # Final '$(obj)-in.o' object
 in-target := $(objprefix)$(obj)-in.o
 skel-target := $(filter %.skel.h,$(obj-y))
@@ -248,7 +241,7 @@ $(subdir-y):
 
 $(sort $(subdir-obj-y)): $(subdir-y) ;
 
-$(in-target): $(obj-y) FORCE
+$(in-target): $(obj-y) $(test-y) FORCE
 	$(call rule_mkdir)
 	$(call if_changed,$(host)ld_multi)
 
