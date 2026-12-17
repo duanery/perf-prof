@@ -253,6 +253,8 @@ make M=dir clean [DESTDIR=]     清理编译产物，并删除 install 装进 $(
 > 实现与初稿的差异：初稿把 `include/`、`arch/$(SRCARCH)/include/`、`lib/bpf/*.h` 等按目录拷贝（约 2.4MB、237 个文件），
 > 外加 `.config-detected`，并由 `build/Makefile.devel.in` 与安装时的 `SRCARCH` / `INCLUDES` / `CFLAGS` 生成一个 Makefile。
 > review 后删掉 `Makefile.devel.in`，装根目录的 `Makefile`，头文件按清单只取必要的，内核头文件用系统的。
+>
+> `DESTDIR` 实现为可选（`[DESTDIR=root]`），不设时直接装进本机的 `DEVEL_DIR`；本稿的命令行里写作必填。
 
 ## 4 接口变化
 

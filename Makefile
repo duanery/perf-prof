@@ -125,10 +125,10 @@ uninstall:
 
 # Install the files that building a BPF event module needs, so that it can be
 # built on a machine without the source of perf-prof (perf-prof-devel):
-#     make devel-install DESTDIR=root [DEVEL_DIR=/usr/lib64/perf-prof/build]
+#     make devel-install [DESTDIR=root] [DEVEL_DIR=/usr/lib64/perf-prof/build]
 #     make -C $(DEVEL_DIR) M=dir
 # and remove them, with the same DESTDIR and DEVEL_DIR:
-#     make devel-uninstall DESTDIR=root [DEVEL_DIR=/usr/lib64/perf-prof/build]
+#     make devel-uninstall [DESTDIR=root] [DEVEL_DIR=/usr/lib64/perf-prof/build]
 .PHONY: devel-install devel-uninstall
 devel-install: fixdep
 	+$(Q)$(MAKE) -f $(srctree)/build/Makefile.devel $@

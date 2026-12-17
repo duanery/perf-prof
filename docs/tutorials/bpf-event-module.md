@@ -241,7 +241,7 @@ make -C /usr/lib64/perf-prof/build M=$HOME/wakeup clean     # 清理编译产物
 
 这个目录里的 `Makefile` 就是源码树根目录的 `Makefile`，只能带 `M=` 用；另有 libbpf 的公开头文件、`bpf_event.h`、
 `src/bpf-skel/` 的头文件与模板、构建规则和 `fixdep`，没有内核头文件。
-自己从源码树生成：`make devel-install DESTDIR=<root> [DEVEL_DIR=/usr/lib64/perf-prof/build]`。
+自己从源码树生成：`make devel-install [DESTDIR=<root>] [DEVEL_DIR=/usr/lib64/perf-prof/build]`。
 
 ## 5 编译选项
 

@@ -4,7 +4,7 @@
 # machine without the source of perf-prof, as the build tree of the kernel
 # (/lib/modules/$(uname -r)/build) is for the modules of the kernel:
 #
-#     make devel-install DESTDIR=root [DEVEL_DIR=/usr/lib64/perf-prof/build]
+#     make devel-install [DESTDIR=root] [DEVEL_DIR=/usr/lib64/perf-prof/build]
 #
 # to be run from the top Makefile after perf-prof is built (it takes the
 # generated lib/bpf/bpf_helper_defs.h and build/fixdep of that build). Then,
@@ -22,7 +22,7 @@
 # make rules. The kernel UAPI headers a module includes come from the
 # kernel-headers package of the system.
 #
-#     make devel-uninstall DESTDIR=root [DEVEL_DIR=/usr/lib64/perf-prof/build]
+#     make devel-uninstall [DESTDIR=root] [DEVEL_DIR=/usr/lib64/perf-prof/build]
 #
 # removes them: the whole $(DEVEL_DIR), which devel-install creates anew and
 # fills with nothing else. It needs no build of perf-prof.

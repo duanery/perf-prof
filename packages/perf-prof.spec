@@ -14,6 +14,16 @@
 %define has_btf %(test -f /sys/kernel/btf/vmlinux && echo 1 || echo 0)
 %define has_tcmalloc %(test -f /usr/include/gperftools/tcmalloc.h && echo 1 || echo 0)
 
+# The BPF event ABI (src/bpf_event.h, BPF_EVENT_ABI), provided as the
+# bpf-event-abi capability for external rpm packages to require. Read from the
+# source tree when building in one, else from the release tarball.
+%global bpf_event_abi %( { cat src/bpf_event.h ../src/bpf_event.h %{_builddir}/perf-prof-%{version}/src/bpf_event.h 2>/dev/null || tar -xzOf %{_sourcedir}/%{tag}.tar.gz --wildcards '*/src/bpf_event.h' 2>/dev/null; } | awk '/^#define[[:space:]]+BPF_EVENT_ABI[[:space:]]+[0-9]+/{print $3; exit}')
+%if %{has_btf}
+%if 0%{?bpf_event_abi} == 0
+%error cannot read BPF_EVENT_ABI from src/bpf_event.h: set tag or build from the source tree
+%endif
+%endif
+
 %undefine _disable_source_fetch
 %define debug_package %{nil}
 
@@ -67,6 +77,7 @@ BuildRequires:  python3-devel
 %if %{has_btf}
 BuildRequires:  llvm, clang
 BuildRequires:  bpftool
+Provides:       bpf-event-abi = %{bpf_event_abi}
 %endif
 
 # source files
