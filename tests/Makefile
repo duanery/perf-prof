@@ -2,11 +2,12 @@ CC=gcc
 
 CFLAGS=-Wall -g -O2
 
-SRCS=pthread.c binding-workload.c task-threads.c
+SRCS=pthread.c binding-workload.c task-threads.c thread-churn.c
 
 CFLAGS_pthread=-lpthread
 CFLAGS_binding-workload=-lpthread
 CFLAGS_task-threads=-lpthread
+CFLAGS_thread-churn=-lpthread
 
 OBJS=$(SRCS:.c=.o)
 

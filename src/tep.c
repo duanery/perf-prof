@@ -228,8 +228,10 @@ void tep__unref(void)
             function_resolver_unref();
             resolver_ref = 0;
         }
-        if (plugins)
+        if (plugins) {
             tep_unload_plugins(plugins, tep);
+            plugins = NULL;
+        }
         tep_free(tep);
         tep = NULL;
     } else
