@@ -1,2 +1,3 @@
 perf-prof-$(CONFIG_LIBBPF) += kvm_exit.skel.h
 perf-prof-$(CONFIG_LIBBPF) += sched_rundelay.event.o
+perf-prof-$(CONFIG_LIBBPF) += task_comm.skel.h

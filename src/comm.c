@@ -233,6 +233,12 @@ static char *get_comm(int pid, char *comm)
     return comm;
 }
 
+static int comm_scan_cb(int tid, const char *comm, void *arg)
+{
+    comm_update(arg, 1, false, tid, (char *)comm);
+    return 0;
+}
+
 static void comm_enabled(struct prof_dev *dev)
 {
     DIR *proc;
@@ -244,6 +250,11 @@ static void comm_enabled(struct prof_dev *dev)
     // pid 0, swapper
     strcpy(buff, "swapper");
     comm_update(dev, 1, false, 0, buff);
+
+#ifdef CONFIG_LIBBPF
+    if (comm_bpf_scan(comm_scan_cb, dev) == 0)
+        return;
+#endif
 
     proc = opendir("/proc");
     if (proc == NULL)

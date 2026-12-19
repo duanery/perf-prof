@@ -859,6 +859,17 @@ struct comm_notify {
 void global_comm_register_notify(struct comm_notify *node);
 void global_comm_unregister_notify(struct comm_notify *node);
 
+#ifdef CONFIG_LIBBPF
+/*
+ * Scan every task's tid and comm with the iter/task BPF program
+ * (bpf-skel/task_comm.bpf.c), calling @cb once per task.
+ *
+ * Returns 0 when the scan completed, -1 when BPF is unavailable or the
+ * scan failed; the caller then falls back to reading /proc.
+ */
+int comm_bpf_scan(int (*cb)(int tid, const char *comm, void *arg), void *arg);
+#endif
+
 
 //sched.c
 int sched_init(int nr_list, struct tp_list **tp_list);
