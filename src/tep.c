@@ -1855,16 +1855,24 @@ static void trace_print_lat_fmt(struct trace_entry *entry)
     }
 }
 
+/*
+ * Kernel constraint: perf_event_pid() and perf_event_tid() in
+ * kernel/events/core.c report -1 in the sample header for an exiting task
+ * (pid_alive() is false), to tell it from an idle thread's 0. Since
+ * 1d953111b648 ("perf/core: Don't report zero PIDs for exiting tasks"),
+ * in v4.14. tp_print_event() prints the tid as -1 and its comm as "<exit>";
+ * before v4.14 it is 0, printed as 0 and "<...>".
+ */
 void tp_print_event(struct tp *tp, unsigned long long ts, int cpu, int tid, void *data, int size)
 {
     if (!tp)
         tep__print_event(ts, cpu, data, size);
     else {
         struct trace_entry *entry = data;
-        char *comm = global_comm_get(tid);
+        char *comm = tid < 0 ? NULL : global_comm_get(tid);
         char *name = tp->id <= TRACE_EVENT_TYPE_MAX ? tp->name : (tp->alias ? : tp->name);
 
-        printf("%16s %6u ", comm ? : "<...>", tid);
+        printf("%16s %6d ", comm ? : (tid < 0 ? "<exit>" : "<...>"), tid);
         // The raw data of a BPF event has no trace_entry with the flags: empty, as "....".
         if (tp_is_bpf(tp))
             printf("....");
