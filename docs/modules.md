@@ -174,7 +174,7 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
   - `tp_prog_run()` 出错返回 -1，与表达式算出 -1 无法区分；`tp_get_key/role/num()` 把 -1 当 0。
     `tp_new_prog()` 的 prog 由调用者 `expr_destroy()`。
   - 新增 probe 解析路径要遵守出口的约定：`uprobe_path` / `kprobe_func` 非空即已 pin / get，在 `tp_list_new()` 出口统一释放。
-- **内核功能**：tracepoint / ftrace、perf_event。
+- **内核功能**：tracepoint / ftrace、perf_event、eBPF（`bpf_iter/task`）。
 
 ### 2.3 tp_matcher：筛选与指定 cpu / tid 关联的事件
 
@@ -403,10 +403,11 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
 
 ### 5.2 comm：pid → 进程名
 
-- **源码**：`src/comm.c`、`src/monitor.h`
+- **源码**：`src/comm.c`、`src/comm_bpf.c`、`src/bpf-skel/task_comm.bpf.c`、`src/bpf-skel/task_comm.h`、`src/monitor.h`
 - **能力**：全局的 pid → comm 表，跟踪进程创建、改名、释放；释放时通知注册者。
 - **注意事项**：
-  - `global_comm_ref()` / `unref()` 配对；第一次 ref 打开一个 comm 设备并扫描整个 /proc，开销大。`tep__ref()` 隐式 ref 一次。
+  - `global_comm_ref()` / `unref()` 配对；第一次 ref 打开一个 comm 设备并扫描所有任务（`comm_enabled()`），开销大。`tep__ref()` 隐式 ref 一次。
+  - 初始扫描优先用 BPF：`comm_bpf_scan()` 加载 `iter/task` 程序（`src/bpf-skel/task_comm.bpf.c`），通过迭代器 fd 读出每个任务的 tid 与 comm；需要内核 v5.8+ 与 BTF。attach 出的 link pin 在 `/sys/fs/bpf/perf-prof/task_comm`，之后的命令直接打开 pin 读迭代器，不再加载 BPF 程序（pin 失效时重建）。BPF 不可用（未编 `CONFIG_LIBBPF`、内核过旧、加载/attach 失败）时回退到读 `/proc`。
   - `global_comm_get()` 返回内部节点的指针，**不能保存**（进程退出后被回收）；要长期保存就复制，或用 `unique_string()`。
   - 查不到 pid 时会同步 flush comm 设备：在 sample 回调里调用有重入与延迟开销。
   - exec 不更新 comm，需要时 `global_comm_flush(pid)` 标记为过期。

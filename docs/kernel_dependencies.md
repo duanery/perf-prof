@@ -293,6 +293,11 @@ __x64_sys_clone / fork / vfork
 - 依赖：`src/bpf_kvm_exit.c` `kvm_exit_reason_in_args()`；`src/bpf-skel/kvm_exit.bpf.c`
 - 做法与后果：v5.16 起用 `tp/kvm/kvm_exit` 读 trace entry，之前用 `raw_tp` 读参数。两个程序读的是同一个 tracepoint，无法通过谁存在来区分，所以比较版本号。
 
+#### iter/task 迭代器
+- 内核：`kernel/bpf/task_iter.c`；eaaacd23910f ("bpf: Add task and task/file iterator targets"), in v5.8；pin 在 bpffs 的 iter link 用 `bpf_iter_fops`（`kernel/bpf/inode.c` `bpf_mklink()`），来自 367ec3e4834c ("bpf: Create file bpf iterator"), in v5.8；无 pin 时用 `BPF_ITER_CREATE`（ac51d99bf81c, in v5.8）
+- 依赖：`src/comm_bpf.c` `comm_bpf_scan()`、`src/bpf-skel/task_comm.bpf.c`
+- 做法与后果：comm 初始扫描用 `SEC("iter/task")` 程序读出每个任务的 `pid`（tid）与 `comm`，经 `bpf_seq_write()` 写入迭代器。attach 出的 link pin 在 `/sys/fs/bpf/perf-prof/task_comm`，之后直接 `open()` 该路径按 seq 文件读取，不再加载程序；bpffs 不可用或 pin 失败时用 `bpf_iter_create()` 读本次的 link。程序用 CO-RE，还需要内核 BTF。v5.8 之前加载或 attach 失败，`comm_bpf_scan()` 返回 -1，回退到读 `/proc`。
+
 #### BPF 程序的 JIT 地址只能从 BPF_OBJ_GET_INFO_BY_FD 取
 - 内核：`kernel/bpf/syscall.c` `bpf_prog_get_info_by_fd()`、`kernel/bpf/core.c` `bpf_prog_ksym_set_addr()` / `bpf_prog_ksym_set_name()`；dbecd7388476 ("bpf: get kernel symbol addresses via syscall"), in v4.18；每个子程序的 tag 见 c872bdb38feb ("bpf: include sub program tags in bpf_prog_info"), in v5.0
 - 依赖：`src/bpf_event.c` `bpf_event_ksyms()`，由 `src/tep.c` `tp_bpf_start()` 调用
