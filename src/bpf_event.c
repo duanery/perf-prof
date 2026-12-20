@@ -53,6 +53,7 @@
 #include <bpf/libbpf.h>
 #include <bpf/btf.h>
 #include <bpf/bpf.h>
+#include <linux/bpf_disasm.h>
 #include <perf/evsel.h>
 #include <perf/cpumap.h>
 #include <perf/threadmap.h>
@@ -723,6 +724,47 @@ static int quiet_print(enum libbpf_print_level level, const char *format, va_lis
     return 0;
 }
 
+static void insn_print(void *private_data, const char *fmt, ...)
+{
+    va_list args;
+
+    va_start(args, fmt);
+    vfprintf(stderr, fmt, args);
+    va_end(args);
+}
+
+/*
+ * For debugging a failed load: the instructions of every program of @obj as
+ * they are handed to the kernel, after the filter replaced the placeholder
+ * and libbpf appended and relocated the subprograms.
+ */
+static void bpf_event_dump_progs(struct bpf_object *obj)
+{
+    const struct bpf_insn_cbs cbs = {
+        .cb_print = insn_print,
+    };
+    struct bpf_program *prog;
+
+    bpf_object__for_each_program(prog, obj) {
+        const struct bpf_insn *insns = bpf_program__insns(prog);
+        size_t nr = bpf_program__insn_cnt(prog), i;
+        bool double_insn = false;
+
+        if (!nr)
+            continue;
+        fprintf(stderr, "bpf: program '%s', %zu insns:\n", bpf_program__name(prog), nr);
+        for (i = 0; i < nr; i++) {
+            if (double_insn) {
+                double_insn = false;
+                continue;
+            }
+            double_insn = insns[i].code == (BPF_LD | BPF_IMM | BPF_DW);
+            fprintf(stderr, "  %3zu: ", i);
+            print_bpf_insn(&cbs, &insns[i], true);
+        }
+    }
+}
+
 enum {
     STEP_OK,
     STEP_FILTER,    /* failed, and @filter may be why */
@@ -776,6 +818,8 @@ static int bpf_event_load(struct bpf_event *ev, const char *filter, bool quiet, 
         if (!quiet || verbose)
             fprintf(stderr, "bpf:%s: failed to load the BPF object, may need a newer kernel or kernel BTF\n",
                     src->name);
+        if (verbose)
+            bpf_event_dump_progs(src->skel->obj(ev->s));
         goto failed;
     }
     if (old)
