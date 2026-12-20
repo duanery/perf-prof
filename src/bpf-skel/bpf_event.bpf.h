@@ -30,6 +30,10 @@
  * these two define are a BPF-only concept.
  */
 #ifdef __BPF__
+#ifdef BPF_EVENT_ITER
+#define BPF_EVENT_OUTPUT_FLAGS          0
+#define BPF_EVENT_PERF_EVENTS_MAX_ENTRIES 1
+#endif
 #include "perf_output.bpf.h"
 #include "expr_filter.bpf.h"
 
@@ -44,12 +48,27 @@
  * would have no struct layout to resolve field names against. Read it as an
  * inline function of the event -- `event' is evaluated twice, which is how
  * the size is taken, so pass a plain pointer, as the call sites do.
+ *
+ * An iterator source also writes one token byte to its seq file after each
+ * successful output, so read() of the iter fd returns once that many events
+ * were produced; the token is only written when the output succeeded.
  */
+#ifdef BPF_EVENT_ITER
+#define bpf_event_output(ctx, event)                                    \
+    do {                                                                \
+        if (expr_filter(event)) {                                       \
+            __u8 __tok = 0;                                             \
+            if (perf_output((ctx), (event), sizeof(*(event))) == 0)     \
+                bpf_seq_write((ctx)->meta->seq, &__tok, 1);             \
+        }                                                               \
+    } while (0)
+#else
 #define bpf_event_output(ctx, event)                                    \
     do {                                                                \
         if (expr_filter(event))                                         \
             perf_output((ctx), (event), sizeof(*(event)));              \
     } while (0)
+#endif
 #endif
 
 #endif
