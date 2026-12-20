@@ -722,6 +722,8 @@ void order_unregister(struct prof_dev *dev, void *stream);
 int order_mmap_add(struct prof_dev *dev, struct perf_mmap *map);
 void order_mmap_del(struct prof_dev *dev, struct perf_mmap *map);
 bool order_drain(struct prof_dev *dev, struct perf_mmap *map, u64 end);
+/* The maximum size of one sample record (excluding the perf_event_header). */
+int perf_sample_max_size(struct perf_evsel *evsel);
 void order_process(struct prof_dev *dev, struct perf_mmap *target_map, perfclock_t target_tm);
 static inline void order_mmap(struct prof_dev *dev, struct perf_mmap *map) { order_process(dev, map, 0); }
 static inline void order_stream(struct prof_dev *dev) { order_process(dev, NULL, 0); }

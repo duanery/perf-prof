@@ -104,7 +104,7 @@ static __always_inline void swap_ptr(void *lhs, void *rhs, void __maybe_unused *
     *(struct heap_event **)rhs = a;
 }
 
-static int perf_sample_max_size(struct perf_evsel *evsel)
+int perf_sample_max_size(struct perf_evsel *evsel)
 {
     static u64 known_sample_type = PERF_SAMPLE_IDENTIFIER | PERF_SAMPLE_IP | PERF_SAMPLE_TID |
         PERF_SAMPLE_TIME | PERF_SAMPLE_ADDR | PERF_SAMPLE_ID | PERF_SAMPLE_STREAM_ID |
