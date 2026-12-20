@@ -4,6 +4,7 @@ import grp
 import os
 import platform
 import pwd
+import re
 import shutil
 import subprocess
 import tempfile
@@ -52,6 +53,7 @@ def test_list():
         if std == PerfProf.STDOUT:
             found.add(line.strip())
     assert 'bpf:sched_rundelay' in found
+    assert 'bpf:iter_demo' in found
     # bpf:kvm_exit is not built in, but it may come from an external module,
     # so its presence is not asserted either way.
 
@@ -125,6 +127,138 @@ def test_sched_rundelay_agg(runtime, memleak_check):
 def test_sched_rundelay_multi_trace(runtime, memleak_check):
     run_ok(['multi-trace', '-e', 'sched:sched_wakeup', '-e', 'bpf:sched_rundelay//key=pid/', '-k', 'pid', '--order',
             '-i', '1000', '-m', '64'], runtime, memleak_check)
+
+
+#
+# BPF iterator sources: bpf:iter_demo reads every task once through iter/task.
+# They need iter/task (Linux 5.8+) and kernel BTF (pytestmark above).
+#
+iter_skip = pytest.mark.skipif(kernel_release() < (5, 8), reason="iter/task needs Linux 5.8+")
+
+ITER_PAT = re.compile(r' bpf:iter_demo: tgid=(\d+) pid=(\d+) prio=(-?\d+) policy=(\d+) comm=(.*)$')
+
+def run_iter(args, runtime, memleak_check):
+    """Run a one-shot command, result_check its output, and check it exited by itself."""
+    prof = PerfProf(args)
+    lines = []
+    start = time.monotonic()
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std == PerfProf.STDOUT:
+            lines.append(line.rstrip('\n'))
+    elapsed = time.monotonic() - start
+    if memleak_check != "valgrind" and runtime >= 3:
+        assert elapsed < runtime, f"{args!r} did not exit by itself ({elapsed:.1f}s)"
+    assert prof.perfprof.returncode == 0, f"{args!r} exited with {prof.perfprof.returncode}"
+    return lines
+
+@iter_skip
+def test_iter_help():
+    found = []
+    for std, line in PerfProf(['trace', '-e', 'bpf:iter_demo', 'help']).run(3, False):
+        if std == PerfProf.STDOUT:
+            found.append(line)
+    out = ''.join(found)
+    assert 'desc: Demo BPF iterator over all tasks (iter/task).' in out
+    assert 'struct iter_demo_event' in out
+    assert 'field:uint32_t tgid;' in out
+    assert 'field:char comm[16];' in out
+
+@iter_skip
+def test_iter_trace(runtime, memleak_check):
+    # One scan of all tasks, then it exits by itself.
+    lines = run_iter(['trace', '-e', 'bpf:iter_demo', '-m', '64'], runtime, memleak_check)
+    events = {}
+    for line in lines:
+        m = ITER_PAT.search(line)
+        if m:
+            tgid, pid, prio, policy, comm = m.groups()
+            events[int(pid)] = (int(tgid), int(prio), int(policy), comm)
+    assert events
+    # This test process is alive during the scan; its main thread has tgid == pid.
+    me = events.get(os.getpid())
+    assert me is not None, f"pid {os.getpid()} not in the iterated tasks"
+    assert me[0] == os.getpid()
+    assert me[3]
+
+@iter_skip
+def test_iter_filter(runtime, memleak_check):
+    lines = run_iter(['trace', '-e', 'bpf:iter_demo/pid<10/', '-m', '64'], runtime, memleak_check)
+    matches = [m for m in (ITER_PAT.search(line) for line in lines) if m]
+    assert matches
+    assert all(int(m.group(2)) < 10 for m in matches)
+
+@iter_skip
+def test_iter_filter_all(runtime, memleak_check):
+    # Nothing matches: the read returns 0 at EOF and the command still exits.
+    lines = run_iter(['trace', '-e', 'bpf:iter_demo/pid==4294967290/', '-m', '64'], runtime, memleak_check)
+    assert not [m for m in (ITER_PAT.search(line) for line in lines) if m]
+
+@iter_skip
+def test_iter_order(runtime, memleak_check):
+    lines = run_iter(['trace', '-e', 'bpf:iter_demo', '--order', '-m', '64'], runtime, memleak_check)
+    assert any(ITER_PAT.search(line) for line in lines)
+
+@iter_skip
+def test_iter_with_tracepoint(runtime, memleak_check):
+    # The iter source reaches EOF and only its evsel is removed; the device
+    # stays open for sched_switch until -N ends the command.
+    loop = DeadLoop(lambda: time.sleep(0.001))
+    try:
+        lines = run_iter(['trace', '-e', 'bpf:iter_demo,sched:sched_switch', '--order',
+                          '-N', '1000', '-m', '64'], runtime, memleak_check)
+    finally:
+        loop.stop()
+    iter_idx = [i for i, line in enumerate(lines) if ' bpf:iter_demo: ' in line]
+    sched_idx = [i for i, line in enumerate(lines) if ' sched:sched_switch: ' in line]
+    assert iter_idx and sched_idx
+    # Ordered by time: sched_switch events still arrive after iter EOF.
+    assert max(iter_idx) < max(sched_idx)
+
+@iter_skip
+def test_iter_two_sources(runtime, memleak_check):
+    # Two instances scan independently and both are removed before the device exits.
+    lines = run_iter(['trace', '-e', 'bpf:iter_demo,bpf:iter_demo', '-m', '64'], runtime, memleak_check)
+    seen = {}
+    for line in lines:
+        m = ITER_PAT.search(line)
+        if m:
+            pid = int(m.group(2))
+            seen[pid] = seen.get(pid, 0) + 1
+    assert seen.get(os.getpid()) == 2
+
+@iter_skip
+def test_iter_period_zero(runtime, memleak_check):
+    # period=0 is a one-shot source, like the default.
+    lines = run_iter(['trace', '-e', 'bpf:iter_demo//period=0/', '-m', '64'], runtime, memleak_check)
+    assert any(ITER_PAT.search(line) for line in lines)
+
+@iter_skip
+@pytest.mark.parametrize('period', ['1', '100ms', '1s'])
+def test_iter_period(period, runtime, memleak_check):
+    # A periodic source scans again after each period. Filter to this process
+    # so each round emits one event, then -N ends it after a few rounds.
+    lines = run_iter(['trace', '-e', f'bpf:iter_demo/pid=={os.getpid()}//period={period}/',
+                      '-N', '2', '-m', '64'], runtime, memleak_check)
+    hits = [line for line in lines if ITER_PAT.search(line)]
+    assert len(hits) >= 2
+
+def test_iter_period_syntax():
+    expect_error(['trace', '-e', 'bpf:iter_demo//period=/', '-m', '64'],
+                 'Syntax error: period= needs a time value')
+    expect_error(['trace', '-e', 'bpf:iter_demo//period=10x/', '-m', '64'],
+                 'Syntax error: invalid period value: 10x')
+
+def test_iter_period_only_iter():
+    expect_error(['trace', '-e', 'sched:sched_switch//period=10ms/', '-N', '1'],
+                 'period= is only supported by BPF iterator events')
+
+def test_iter_old_kernel():
+    # Without iter/task the load fails with a hint, not just the verifier log.
+    if kernel_release() >= (5, 8) and PerfProf.btf_exists():
+        pytest.skip("iter/task is available on this kernel")
+    expect_error(['trace', '-e', 'bpf:iter_demo', '-m', '64'],
+                 'may need a newer kernel or kernel BTF')
 
 
 #
