@@ -116,6 +116,8 @@ struct bpf_event {
     bool iter_stopped;
     bool iter_closed;
     struct list_head iter_node;         /* worker ready/done list */
+    struct timer iter_timer;            /* periodic source: delay to the next round */
+    bool iter_timer_inited;
     struct prof_dev_hook iter_start_hook;   /* prof_dev enable hook */
     struct prof_dev_hook iter_stop_hook;    /* prof_dev disable hook */
 };
@@ -853,9 +855,34 @@ static void bpf_event_iter_complete(struct bpf_event *ev, int ret)
         bpf_event_iter_close(ev);
         if (evsel)
             prof_dev_close_evsel(dev, evsel);
+    } else if (ret == 0) {
+        /*
+         * Periodic: EOF only ends this round. The iter fd cannot be rewound
+         * (no llseek, no poll), so close it and keep the link, skeleton,
+         * evsel and ring; the timer opens a new one after the period.
+         */
+        if (ev->iter_fd >= 0) {
+            close(ev->iter_fd);
+            ev->iter_fd = -1;
+        }
+        if (!ev->iter_stopped && !ev->iter_closed && ev->iter_timer_inited &&
+            !dev->inclose && dev->state == PROF_DEV_STATE_ACTIVE) {
+            if (timer_start(&ev->iter_timer, ev->iter_period, true) < 0) {
+                fprintf(stderr, "bpf:%s: failed to arm the iterator timer: %s\n",
+                        ev->src->name, strerror(errno));
+                ev->iter_stopped = true;
+            }
+        }
     } else {
-        /* Periodic sources are not implemented yet. */
+        /*
+         * A failed read ends a periodic source; disable/enable starts it
+         * again. Close this round's fd so the next round starts clean.
+         */
         ev->iter_stopped = true;
+        if (ev->iter_fd >= 0) {
+            close(ev->iter_fd);
+            ev->iter_fd = -1;
+        }
     }
     prof_dev_put(dev);
 }
@@ -1005,28 +1032,26 @@ static int bpf_event_attach_iter(struct bpf_event *ev)
     return -EINVAL;
 }
 
-static void bpf_event_iter_start(struct bpf_event *ev)
+static int bpf_event_iter_round_start(struct bpf_event *ev)
 {
     size_t k;
     int fd, link_fd;
 
-    if (!ev || !ev->src->iter)
-        return;
-    if (ev->iter_closed)
-        return;
+    if (ev->iter_closed || ev->iter_stopped)
+        return 0;
     if (!ev->s || !ev->iter_link)
-        return;
+        return 0;
     if (ev->iter_fd >= 0)
-        return;
+        return 0;
 
     link_fd = bpf_link__fd(ev->iter_link);
     if (link_fd < 0)
-        return;
+        return 0;
     fd = bpf_iter_create(link_fd);
     if (fd < 0) {
         fprintf(stderr, "bpf:%s: failed to create the iterator: %s\n",
                 ev->src->name, strerror(-fd));
-        return;
+        return fd;
     }
 
     k = bpf_event_iter_chunk(ev);
@@ -1035,26 +1060,54 @@ static void bpf_event_iter_start(struct bpf_event *ev)
 
         if (!buf) {
             close(fd);
-            return;
+            return -ENOMEM;
         }
         ev->iter_tokbuf = buf;
         ev->iter_k = k;
     }
     ev->iter_fd = fd;
-    ev->iter_stopped = false;
     iter_worker_submit(ev);
+    return 0;
+}
+
+static void bpf_event_iter_start(struct bpf_event *ev)
+{
+    if (!ev || !ev->src->iter)
+        return;
+    if (ev->iter_closed)
+        return;
+    if (!ev->s || !ev->iter_link)
+        return;
+    if (ev->iter_timer_inited)
+        timer_cancel(&ev->iter_timer);
+    ev->iter_stopped = false;
+    bpf_event_iter_round_start(ev);
 }
 
 static void bpf_event_iter_stop(struct bpf_event *ev)
 {
     if (!ev || !ev->src->iter)
         return;
+    if (ev->iter_timer_inited)
+        timer_cancel(&ev->iter_timer);
     iter_worker_cancel(ev);
     ev->iter_stopped = true;
     if (ev->iter_fd >= 0) {
         close(ev->iter_fd);
         ev->iter_fd = -1;
     }
+}
+
+static void bpf_event_iter_timer_expire(struct timer *timer)
+{
+    struct bpf_event *ev = container_of(timer, struct bpf_event, iter_timer);
+    struct prof_dev *dev = ev->dev;
+
+    if (ev->iter_closed || ev->iter_stopped || !dev ||
+        dev->inclose || dev->state != PROF_DEV_STATE_ACTIVE)
+        return;
+    if (bpf_event_iter_round_start(ev) < 0)
+        ev->iter_stopped = true;
 }
 
 static void bpf_event_iter_start_hook(struct prof_dev_hook *hook)
@@ -1101,10 +1154,6 @@ struct bpf_event *bpf_event_new(struct bpf_event_source *src,
         fprintf(stderr, "bpf:%s: can only trace cpus, not processes\n", src->name);
         return NULL;
     }
-    if (src->iter && config->period > 0) {
-        fprintf(stderr, "bpf:%s: periodic iterator sources are not supported yet\n", src->name);
-        return NULL;
-    }
     /*
      * Kernel constraint: a BPF output sample has period 0 and does not count
      * the event, bpf_perf_event_output() in kernel/trace/bpf_trace.c inits it
@@ -1128,6 +1177,11 @@ struct bpf_event *bpf_event_new(struct bpf_event_source *src,
     INIT_LIST_HEAD(&ev->iter_node);
     INIT_LIST_HEAD(&ev->iter_start_hook.node);
     INIT_LIST_HEAD(&ev->iter_stop_hook.node);
+    if (src->iter && ev->iter_period > 0) {
+        if (timer_init(&ev->iter_timer, 1, bpf_event_iter_timer_expire) < 0)
+            goto failed;
+        ev->iter_timer_inited = true;
+    }
     ev->scope.type = scope->type;
     if (scope->type == BPF_EVENT_SCOPE_CPU) {
         ev->scope.cpus = malloc(scope->nr_cpus * sizeof(*scope->cpus));
@@ -1204,6 +1258,8 @@ struct bpf_event *bpf_event_new(struct bpf_event_source *src,
     return ev;
 
 failed:
+    if (ev->iter_timer_inited)
+        timer_destroy(&ev->iter_timer);
     perf_cpu_map__put(cpus);
     perf_thread_map__put(threads);
     free((int *)ev->scope.cpus);
@@ -1554,6 +1610,10 @@ void bpf_event_free(struct bpf_event *ev)
     if (ev->src->iter) {
         list_del_init(&ev->iter_start_hook.node);
         list_del_init(&ev->iter_stop_hook.node);
+        if (ev->iter_timer_inited) {
+            timer_destroy(&ev->iter_timer);
+            ev->iter_timer_inited = false;
+        }
         iter_worker_cancel(ev);
         ev->iter_stopped = true;
         if (ev->iter_fd >= 0) {
