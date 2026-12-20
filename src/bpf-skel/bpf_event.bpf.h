@@ -46,8 +46,14 @@
  * DEFINE_EXPR_FILTER() against the event type of this program, which is not
  * known here; a function would have to take a void *, and the generated code
  * would have no struct layout to resolve field names against. Read it as an
- * inline function of the event -- `event' is evaluated twice, which is how
- * the size is taken, so pass a plain pointer, as the call sites do.
+ * inline function of the event, so pass a plain pointer, as the call sites do.
+ *
+ * The pointer is held in a local and passed through barrier_var() before the
+ * call: with a constant event address (a single global event), the compiler
+ * specializes the static expr_filter() for that address, emitting the
+ * address's ld_imm64 relocation in the placeholder. The placeholder is then
+ * replaced with the filter's instructions, and libbpf applies that stale
+ * relocation to the first of them, corrupting it.
  *
  * An iterator source also writes one token byte to its seq file after each
  * successful output, so read() of the iter fd returns once that many events
@@ -56,17 +62,21 @@
 #ifdef BPF_EVENT_ITER
 #define bpf_event_output(ctx, event)                                    \
     do {                                                                \
-        if (expr_filter(event)) {                                       \
+        typeof(event) __ev = (event);                                   \
+        barrier_var(__ev);                                              \
+        if (expr_filter(__ev)) {                                        \
             __u8 __tok = 0;                                             \
-            if (perf_output((ctx), (event), sizeof(*(event))) == 0)     \
+            if (perf_output((ctx), (__ev), sizeof(*(__ev))) == 0)       \
                 bpf_seq_write((ctx)->meta->seq, &__tok, 1);             \
         }                                                               \
     } while (0)
 #else
 #define bpf_event_output(ctx, event)                                    \
     do {                                                                \
-        if (expr_filter(event))                                         \
-            perf_output((ctx), (event), sizeof(*(event)));              \
+        typeof(event) __ev = (event);                                   \
+        barrier_var(__ev);                                              \
+        if (expr_filter(__ev))                                          \
+            perf_output((ctx), (__ev), sizeof(*(__ev)));                \
     } while (0)
 #endif
 #endif
