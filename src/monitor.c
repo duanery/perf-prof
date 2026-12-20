@@ -119,7 +119,7 @@ static int workload_prepare(struct workload *workload, char *argv[]);
  *  Parses a string into ns.  The number stored at @ptr is
  *  potentially suffixed with s, ms, us, ns.
  */
-static unsigned long nsparse(const char *ptr, char **retptr)
+unsigned long nsparse(const char *ptr, char **retptr)
 {
     char *endptr;   /* local pointer to end of parsed string */
 
@@ -2304,6 +2304,27 @@ static void prof_dev_drain_mmap(struct prof_dev *dev, struct perf_mmap *map)
         perf_event_handle_mmap(dev, map);
 }
 
+/* Drain the ring buffer the evsel's fds write into, e.g. an iterator evsel. */
+void prof_dev_drain_evsel(struct prof_dev *dev, struct perf_evsel *evsel)
+{
+    struct perf_evsel_fd *pos;
+    struct perf_mmap *map;
+    int cpu;
+    pid_t tid;
+
+    if (!dev || !evsel || !dev->pages)
+        return;
+    pos = perf_evsel__next_fd(evsel, NULL);
+    if (!pos)
+        return;
+    cpu = perf_evsel_fd__cpu(pos);
+    tid = perf_evsel_fd__tid(pos);
+    perf_evlist__for_each_mmap(dev->evlist, map, dev->env->overwrite) {
+        if (perf_mmap__cpu(map) == cpu && perf_mmap__tid(map) == tid)
+            prof_dev_drain_mmap(dev, map);
+    }
+}
+
 /*
  * The thread is gone from the evlist. Its task-bound events are all read
  * already (the reap drained them); the cpu ring buffers may still hold events
@@ -2547,6 +2568,22 @@ int prof_dev_del_thread(struct prof_dev *dev, pid_t pid)
     return 0;
 }
 
+/*
+ * No fd left that keeps the device alive: every task exited, or the last
+ * iterator source removed itself. With --ptrace the workload's first thread
+ * can exit while later threads are still attached; those keep the device via
+ * ptrace_list, the last unlink's unuse() closes it.
+ */
+static void prof_dev_pollfd_check(struct prof_dev *dev)
+{
+    if (dev->nr_pollfd == 0 && !dev->inclose && dev->state != PROF_DEV_STATE_INACTIVE &&
+        list_empty(&dev->ptrace_list)) {
+        if (dev->prof->hangup)
+            dev->prof->hangup(dev);
+        prof_dev_close(dev);
+    }
+}
+
 /* EPOLLHUP: the task of @fd exited. */
 static void prof_dev_hup(struct prof_dev *dev, int fd)
 {
@@ -2555,19 +2592,39 @@ static void prof_dev_hup(struct prof_dev *dev, int fd)
     if (perf_evlist__hup(dev->evlist, fd, &reap) < 0)
         return;
     prof_dev_reap(dev, reap);
+    prof_dev_pollfd_check(dev);
+}
 
-    /*
-     * No fd left that keeps the device alive: every task exited. With
-     * --ptrace the workload's first thread can exit while later threads are
-     * still attached; those keep the device via ptrace_list, the last
-     * unlink's unuse() closes it.
-     */
-    if (dev->nr_pollfd == 0 && !dev->inclose && dev->state != PROF_DEV_STATE_INACTIVE &&
-        list_empty(&dev->ptrace_list)) {
-        if (dev->prof->hangup)
-            dev->prof->hangup(dev);
-        prof_dev_close(dev);
+/*
+ * Remove @evsel from @dev, drain its ring buffer, then close and delete it.
+ * Called by an iterator source at EOF (one-shot). If this leaves no poll fd,
+ * the device closes through the same rule as EPOLLHUP.
+ */
+void prof_dev_close_evsel(struct prof_dev *dev, struct perf_evsel *evsel)
+{
+    const struct perf_evlist_reap *reap;
+    struct tp *tp;
+    int err;
+
+    if (!dev || !evsel)
+        return;
+    if (!prof_dev_get(dev))
+        return;
+    tp = perf_evsel_tp(evsel);
+    err = perf_evlist__del_evsel(dev->evlist, evsel, &reap);
+    if (err) {
+        fprintf(stderr, "%s: failed to remove the event: %s\n",
+                dev->prof->name, strerror(-err));
+        prof_dev_put(dev);
+        return;
     }
+    prof_dev_reap(dev, reap);
+    perf_evsel__close(evsel);
+    perf_evsel__delete(evsel);
+    if (tp)
+        tp->evsel = NULL;
+    prof_dev_pollfd_check(dev);
+    prof_dev_put(dev);
 }
 
 static void perf_event_handle(int fd, unsigned int revents, void *ptr)
@@ -2766,6 +2823,8 @@ struct prof_dev *prof_dev_open_internal(profiler *prof, struct env *env,
     INIT_LIST_HEAD(&dev->forward.source_list);
     INIT_LIST_HEAD(&dev->forward.link_to_target);
     INIT_LIST_HEAD(&dev->ptrace_list);
+    INIT_LIST_HEAD(&dev->enable_hooks);
+    INIT_LIST_HEAD(&dev->disable_hooks);
 
     if (parent) {
         dev->clone = clone;

@@ -40,21 +40,10 @@ struct monitor * monitor_find(const char *name);
 struct monitor *monitor_next(struct monitor *m);
 int prof_dev_oncpu(struct prof_dev *dev);
 
-/*
- * Profiler callbacks say where an event came from as a (cpu, tid) pair, taken
- * from the binding of the ring buffer it was read from. Exactly one of the two
- * is valid: an event out of a cpu-bound ring buffer has no thread of its own
- * (tid == -1), and one out of a thread-bound ring buffer has no cpu
- * (cpu == -1).
- *
- * Profiler state is keyed by the binding, not by an evlist/mmap array index.
- */
-int prof_dev_add_thread(struct prof_dev *dev, pid_t pid);
-int prof_dev_del_thread(struct prof_dev *dev, pid_t pid);
-int prof_dev_replace_evsel(struct prof_dev *dev, struct perf_evsel *old, struct perf_evsel *new);
-int prof_dev_replace_filter(struct prof_dev *dev, struct perf_evsel **evsel, const char *filter);
 int main_epoll_add(int fd, unsigned int events, void *ptr, handle_event handle);
 int main_epoll_del(int fd);
+/* Parse a time string with optional s/ms/us/ns suffix into nanoseconds. */
+unsigned long nsparse(const char *ptr, char **retptr);
 
 void help(void);
 
@@ -521,6 +510,8 @@ struct prof_dev {
         u64 sampled_events;
     } perfeval[2]; // 0: cpu; 1: tid;
     struct list_head ptrace_list;  // link &struct pid_link_dev
+    struct list_head enable_hooks;  // struct prof_dev_hook, run after the evlist is enabled
+    struct list_head disable_hooks; // struct prof_dev_hook, run before the evlist is disabled
 };
 
 extern struct list_head prof_dev_list;
@@ -586,6 +577,39 @@ void prof_dev_flush(struct prof_dev *dev, enum profdev_flush how);
 void prof_dev_print_time(struct prof_dev *dev, u64 evtime, FILE *fp);
 void prof_dev_print_event(struct prof_dev *dev, union perf_event *event, int cpu, int tid, int flags);
 int prof_dev_reopen_output(struct prof_dev *dev);
+
+/*
+ * Profiler callbacks say where an event came from as a (cpu, tid) pair, taken
+ * from the binding of the ring buffer it was read from. Exactly one of the two
+ * is valid: an event out of a cpu-bound ring buffer has no thread of its own
+ * (tid == -1), and one out of a thread-bound ring buffer has no cpu
+ * (cpu == -1).
+ *
+ * Profiler state is keyed by the binding, not by an evlist/mmap array index.
+ */
+int prof_dev_add_thread(struct prof_dev *dev, pid_t pid);
+int prof_dev_del_thread(struct prof_dev *dev, pid_t pid);
+int prof_dev_replace_evsel(struct prof_dev *dev, struct perf_evsel *old, struct perf_evsel *new);
+int prof_dev_replace_filter(struct prof_dev *dev, struct perf_evsel **evsel, const char *filter);
+/* Drain the ring buffer @evsel writes into (main thread). */
+void prof_dev_drain_evsel(struct prof_dev *dev, struct perf_evsel *evsel);
+/*
+ * Remove @evsel from @dev and close/delete it (main thread). May close @dev
+ * through the nr_pollfd rule, and free the bpf_event behind @evsel.
+ */
+void prof_dev_close_evsel(struct prof_dev *dev, struct perf_evsel *evsel);
+
+/*
+ * A hook of a device. Enable hooks run in prof_dev_enable() after the evlist
+ * is enabled (and prof->enabled() returned) while the device is still active;
+ * disable hooks run in prof_dev_disable() before the evlist is disabled. The
+ * hook is embedded in the object that owns the callback, which finds itself
+ * with container_of() on @hook.
+ */
+struct prof_dev_hook {
+    struct list_head node;
+    void (*fn)(struct prof_dev_hook *hook);
+};
 
 /*
  * The final prof_dev refers to the device that finally handles the event and will no
