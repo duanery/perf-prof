@@ -125,6 +125,7 @@ BPF 事件源必须遵守下面几条，不遵守的在编译期或 `help` 时�
    放 per-cpu 内存，同一个 cpu 上不会被并发改写（本例的程序在 `raw_tp` 里，运行期间不可抢占迁移）。
 6. **include 顺序**：`vmlinux.h` 在最前，随后是 `<bpf/bpf_helpers.h>`、`<bpf/bpf_core_read.h>`、`<bpf/bpf_tracing.h>`，再是你的头文件和
    `perf_output.bpf.h`、`expr_filter.bpf.h`、`bpf_event.bpf.h`。后三个来自 `src/bpf-skel/`，构建时自动加进 include 路径。
+   iterator 源（3.5）要在 include 它们之前 `#define BPF_EVENT_ITER`，并改用 `bpf_event_output(ctx, e)` 输出。
 7. **`tp/` 程序必须返回 1**，否则 tracepoint 不再到达其他 perf 使用者；优先用 `raw_tp/`（本例）。
 8. **`LICENSE`**：用到 GPL 的 helper 需要 `"GPL"`。
 
@@ -195,6 +196,143 @@ static const struct bpf_event_ops wakeup_ops = {
 };
 BPF_EVENT_OPS(wakeup, &wakeup_ops);
 ```
+
+### 3.5 iterator 事件源（以 iter/task 为例）
+
+上面是推送型事件源：程序挂在 hook 上，事件发生时主动输出。迭代器源是拉取型：程序挂在
+某个 BPF iterator 目标上，perf-prof 的读线程 `read()` 时同步执行它、遍历该目标的对象。
+`iter/task` 只是其中一种目标（遍历所有任务）；内核还提供 `iter/task_file`、`iter/task_vma`、
+`iter/tcp`、`iter/bpf_map_elem` 等，perf-prof 不限定目标：程序写在哪类 `SEC("iter/<target>")`
+下，就按对应的 `struct bpf_iter__<target>` 上下文执行。下面以 `iter/task` 为例，大部分写法与
+3.1–3.4 相同，差别是下面几条：
+
+1. 在 include `bpf_event.bpf.h` 之前 `#define BPF_EVENT_ITER`。它把输出 flags 设为 0、
+   `perf_events` map 的 `max_entries` 设为 1（输出项只有一个，绑在读线程的 per-task evsel 上），
+   并把输出宏换成 `bpf_event_output(ctx, e)`：过滤通过且输出成功后写 1 字节 seq 令牌，供读线程分批。
+   注意 `perf_output.bpf.h` 由 `bpf_event.bpf.h` 带入，不要在 `#define BPF_EVENT_ITER` 之前单独 include 它。
+2. 程序放在 `SEC("iter/<target>")`，签名用该目标的上下文（本例是 `SEC("iter/task")`、
+   `int prog(struct bpf_iter__task *ctx)`；其它目标换成各自的 `SEC("iter/<target>")` 与
+   `struct bpf_iter__<target>`）。以 iter/task 为例，`ctx->task == NULL` 时必须直接返回 0
+   （`task_seq_stop()` 会这样调一次）；程序永远 `return 0`（非 0 会让 `read()` 得到 `-EAGAIN`）。
+3. 事件结构体放可写内存即可；单读线程顺序执行，普通 `.bss` 全局 struct 就够，不需要 per-cpu map。
+4. 用户态 `xxx.c` 仍是可选的（`prepare` / `print` 同 3.4）；iter 源默认不需要 `prepare`。
+5. 默认是单次源：enable 后读一遍所有对象，EOF 时关闭自身并移除 evsel。事件属性
+   `period=<时间>`（s/ms/us/ns，仅 iter 源有效）缺省或 `period=0` 为单次；`> 0` 为周期源，
+   每轮 EOF 后等 period 到期再新建 iter fd 读下一轮。
+6. 需要内核支持所用的 iterator 目标（本例 `iter/task` 需要 5.8+）与内核 BTF；同样只能采样，
+   不支持 `--cgroups`、`push=`/`pull=`；`-C` 不决定输出绑定（scope 仍传给 `ops->prepare()`），
+   `-p/-t` 的遍历范围过滤暂未实现，`link_info` 默认遍历全部任务。
+
+完整例子（模块名 `itertask`，事件 `bpf:itertask`，目标 `iter/task`）：
+
+```c
+// itertask.h
+#ifndef __ITERTASK_H
+#define __ITERTASK_H
+
+/* The event bpf:itertask. Shared with userspace, where the skeleton names it. */
+struct itertask_event {
+    uint32_t tgid;
+    uint32_t pid;
+    int32_t prio;
+    char comm[16];
+};
+
+#endif
+```
+
+```c
+// itertask.bpf.c
+// SPDX-License-Identifier: GPL-2.0
+/* bpf:itertask, every task once through iter/task. */
+#include "vmlinux.h"
+#include <bpf/bpf_helpers.h>
+#include <bpf/bpf_core_read.h>
+#include <bpf/bpf_tracing.h>
+
+#define BPF_EVENT_ITER
+#include "itertask.h"
+#include "bpf_event.bpf.h"       /* perf_output() / expr_filter()，并设 iter 的 flags=0、1 项 map */
+
+BPF_EVENT_DESC("Demo module iterator over all tasks (iter/task).");
+
+/* The event is built here: an expression may write to it, which needs writable memory. */
+struct itertask_event event = {};
+
+DEFINE_EXPR_FILTER(struct itertask_event)
+
+SEC("iter/task")
+int iter_task(struct bpf_iter__task *ctx)
+{
+    struct task_struct *t = ctx->task;
+    struct itertask_event *e = &event;
+
+    if (!t)
+        return 0;               /* task_seq_stop() calls once with NULL */
+
+    e->tgid = BPF_CORE_READ(t, tgid);
+    e->pid = BPF_CORE_READ(t, pid);
+    e->prio = BPF_CORE_READ(t, prio);
+    BPF_CORE_READ_STR_INTO(&e->comm, t, comm);
+
+    bpf_event_output(ctx, e);   /* expr_filter + output + seq token */
+    return 0;                   /* non-zero makes read() fail with -EAGAIN */
+}
+
+char LICENSE[] SEC("license") = "GPL";
+```
+
+用户态部分（可选，`itertask.c`）：
+
+```c
+// itertask.c
+// SPDX-License-Identifier: GPL-2.0
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <bpf_event.h>
+#include "itertask.h"
+
+/* Only the struct is used here; the skeleton is opened by itertask.event.o. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "itertask.skel.h"
+#pragma GCC diagnostic pop
+
+static int itertask_prepare(void *s, const struct bpf_event_scope *scope)
+{
+    return 0;   /* 演示：不按 scope 过滤，iter/task 遍历所有任务 */
+}
+
+static void itertask_print(const void *data, int size)
+{
+    const struct itertask_event *e = data;
+
+    (void)size;
+    printf(" tgid=%u pid=%u prio=%d comm=%.*s\n",
+           e->tgid, e->pid, e->prio,
+           (int)strnlen(e->comm, sizeof(e->comm)), e->comm);
+}
+
+static const struct bpf_event_ops itertask_ops = {
+    .prepare = itertask_prepare,
+    .print = itertask_print,
+};
+BPF_EVENT_OPS(itertask, &itertask_ops);
+```
+
+编译、安装、加载与普通模块相同（第 4、6 节），`make M=...` 会自动把目录里的 `itertask.bpf.c`
+编成 `itertask.event.so`。使用：
+
+```bash
+sudo -E perf-prof trace -e bpf:itertask                # 读一遍所有任务后自行退出
+sudo -E perf-prof trace -e 'bpf:itertask/pid<10/'      # 内核态过滤
+sudo -E perf-prof trace -e 'bpf:itertask//period=10ms/' # 每 10ms 读一轮
+```
+
+本例所用的 `iter/task` 需要 5.8+ 内核和内核 BTF：旧内核上加载失败会提示
+`may need a newer kernel or kernel BTF`。
 
 ## 4 编译
 

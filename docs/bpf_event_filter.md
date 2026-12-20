@@ -151,6 +151,11 @@ int BPF_PROG(kvm_entry)
 `bpf_event.bpf.h` 里还不知道；换成 `void *` 的函数会让生成代码失去结构体布局，字段名就无法
 按 BTF 解析成偏移。代价是 `e` 被求值两次——传普通指针即可，别传有副作用的表达式。
 
+iterator 源（`#define BPF_EVENT_ITER`，如 `src/bpf-skel/iter_demo.bpf.c`）同样支持 `/EXPR/`：
+`bpf_event_output(ctx, e)` 先执行 `expr_filter(e)`，只有过滤通过且 `perf_output()` 成功后才写
+1 字节 seq 令牌；被过滤掉的任务不产生令牌，读线程一次 `read()` 返回的就是通过过滤的事件数。
+事件结构体同样必须在可写内存里（单读线程顺序执行，普通 `.bss` 全局 struct 即可）。
+
 ### 4.2 用户态侧，在 open 与 load 之间
 
 以 `src/bpf_kvm_exit.c` 为例：

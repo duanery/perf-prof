@@ -344,8 +344,11 @@ perf-prof top -h
    perf-prof list bpf                                  # 列出
    perf-prof trace -e bpf:sched_rundelay help          # 说明与字段
    -e 'bpf:sched_rundelay/rundelay>1000000/'           # 调度延迟（唤醒/被抢占到运行）>1ms，内核态过滤
+   perf-prof trace -e bpf:iter_demo                    # iterator 源：读一遍所有任务后自行退出（需 5.8+ 内核）
+   perf-prof trace -e 'bpf:iter_demo/pid<10/'          # iterator 源同样支持内核态过滤
    ```
    `/EXPR/` 是以事件字段为变量的 C 表达式；只能采样；`-p/-t` 最多一个进程；不支持 `--cgroups`、`push=`/`pull=`。
+   事件属性 `period=<时间>`（s/ms/us/ns）仅对 iterator 源有效，缺省或 `period=0` 为单次，`period>0` 时每 period 再读一轮。
    python/sql 可按字段使用（没有 `common_*`）：`perf-prof sql -e bpf:sched_rundelay -i 1000 --query 'SELECT comm, MAX(rundelay) FROM sched_rundelay GROUP BY comm'`。
    样本头的 comm/pid 是运行 BPF 程序的任务，被描述的任务看事件里的 `comm`/`pid` 字段。
 
@@ -711,6 +714,7 @@ filter: trace events filter
 - `push=` - 指定事件广播的位置，只用于事件传播。`[IP:]PORT`指定事件广播的服务端，`chardev`事件写到字符设备（如：`/push="/dev/virtio-ports/g.|qemu.perf0"/`），`file`事件写入文件
 - `pull=` - 指定事件接受的位置，只用于事件传播。`[IP:]PORT`指定接收事件的服务端，`chardev`接收事件的字符设备，`file`接收事件的文件
 - `index=field` - 指定 SQL的索引字段，只用于 `sql`
+- `period=time` - BPF iterator 事件源的扫描周期（s/ms/us/ns），缺省或 0 为单次，>0 时每 period 再读一轮，只用于 `bpf:` iterator 事件
 - `EXPR` - 计算表达式，使用事件的字段作为变量，在用户态计算。执行`perf-prof expr -h`获得帮助
 
 

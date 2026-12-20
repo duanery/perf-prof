@@ -16,6 +16,7 @@
   - 需要 root 权限或 CAP_PERFMON 能力
   - kprobe/uprobe 需要内核 CONFIG_KPROBES 支持
   - BPF 过滤器需要较新内核支持 (4.1+)
+  - BPF iterator 事件源（如 `bpf:iter_demo`）需要内核支持 `iter/task` (5.8+)
 - **参与联合分析**:
   - 作为联合分析主体，可以嵌入其他分析器作为事件源
   - 支持通过 `profiler[/option/]` 语法引用其他分析器
@@ -50,7 +51,7 @@ PROFILER OPTION:
   - **kretprobe**: `kretprobe[:module]:fn[/filter/ATTR/.../]` 或 `kretprobe:0xADDR[/filter/ATTR/.../]` - 内核函数返回探针
   - **uprobe**: `uprobe:BINARY:fn[+off][/filter/ATTR/.../]` 或 `uprobe:BINARY:offset[/filter/ATTR/.../]` - 用户态函数探针
   - **uretprobe**: `uretprobe:BINARY:fn[/filter/ATTR/.../]` 或 `uretprobe:BINARY:offset[/filter/ATTR/.../]` - 用户态函数返回探针
-  - **bpf**: `bpf:name[/EXPR/ATTR/.../]` - 内置或模块（`$PERF_PROF_BPF_EVENT_PATH`、`/usr/lib64/perf-prof/bpf-events` 下的 `*.event.so`，`make M=dir` 编译）中的 BPF 程序产生的事件（`perf-prof list bpf`），EXPR 是以事件字段为变量的 C 表达式，在内核态过滤；只能采样，`-p/-t` 最多一个进程，不支持 `--cgroups`、`push=`/`pull=`
+  - **bpf**: `bpf:name[/EXPR/ATTR/.../]` - 内置或模块（`$PERF_PROF_BPF_EVENT_PATH`、`/usr/lib64/perf-prof/bpf-events` 下的 `*.event.so`，`make M=dir` 编译）中的 BPF 程序产生的事件（`perf-prof list bpf`），EXPR 是以事件字段为变量的 C 表达式，在内核态过滤；只能采样，`-p/-t` 最多一个进程，不支持 `--cgroups`、`push=`/`pull=`。iterator 源（`SEC("iter/task")`，如 `bpf:iter_demo`）在 enable 后读一遍所有任务并自行退出，事件属性 `period=<时间>` 仅对 iterator 源有效（缺省或 0 为单次，>0 时每 period 再读一轮）
   - **通配符**: 支持 `*, ?, []` 通配符匹配多个事件
 
 - `-g, --call-graph` - 启用调用图记录，为所有事件记录调用栈
@@ -79,6 +80,11 @@ perf-prof trace -e 'kprobe:try_to_wake_up' -C 0
 perf-prof trace -e 'bpf:sched_rundelay/rundelay>1000000/' -C 0
 # 查看事件的字段与说明
 perf-prof trace -e bpf:sched_rundelay help
+
+# BPF iterator 事件源：读一遍所有任务后自行退出
+perf-prof trace -e bpf:iter_demo
+perf-prof trace -e 'bpf:iter_demo/pid<10/'
+perf-prof trace -e bpf:iter_demo help
 
 # uprobe 跟踪用户态函数
 perf-prof trace -e 'uprobe:/lib64/libc.so.6:printf' -m 64
@@ -174,6 +180,7 @@ trace 支持两种过滤机制：
 - `exec=EXPR`: 执行表达式，用于自定义处理逻辑，如：`exec=system("/proc/%d/stat", pid)`
 - `push=[IP:]PORT`: 推送事件到远程服务器 (事件传播)
 - `pull=[IP:]PORT`: 从远程拉取事件 (事件传播)
+- `period=time`: BPF iterator 事件源的扫描周期（s/ms/us/ns），缺省或 0 为单次，>0 时每 period 再读一轮
 
 ### 事件处理
 

@@ -24,6 +24,7 @@ Event selector. use 'perf list tracepoint' to list available tp events.
       delay=field: mpdelay, delay field
       key=field: multi-trace, key for two-event
       untraced: multi-trace, auxiliary, no two-event analysis
+      period=time: BPF iterator events, scan period; unset or 0: one-shot
 ```
 
 - **sys:name**，tracepoint点，可以通过`kprobe,uprobe`动态增加，还可以利用内核模块动态增加，利用ebpf动态增加。

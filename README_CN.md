@@ -263,6 +263,9 @@ EVENT: sys:name[/filter/ATTR/ATTR/.../]
        `perf-prof trace -e bpf:name help` 查看字段）。EXPR 是以事件字段为变量的
        C 表达式，在内核态执行：不满足的事件不会送到用户态。只能采样（不能计数），
        `-p/-t` 最多跟踪一个进程，不支持 --cgroups。
+       iterator 源（BPF_TRACE_ITER，如 SEC("iter/task") 的 bpf:iter_demo）在
+       enable 后读一遍所有任务并自行退出；事件属性 period=<时间>（s/ms/us/ns）
+       指定扫描周期，缺省或 0 为单次，>0 时每 period 再读一轮。
 ```
 
 #### 过滤器语法（内核态执行）
@@ -286,6 +289,7 @@ EVENT: sys:name[/filter/ATTR/ATTR/.../]
 stack                     # 启用调用栈
 alias=str                # 事件别名
 max-stack=int            # 最大栈深度
+period=time               # BPF iterator 事件：扫描周期（s/ms/us/ns）；缺省/0：单次
 key=EXPR                 # 事件关联键
 top-by=EXPR              # 排序字段
 comm=EXPR                # 进程名显示

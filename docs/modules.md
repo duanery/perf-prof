@@ -251,6 +251,7 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
   `src/bpf-skel/bpf_event.bpf.h`；事件源：`src/bpf-skel/xxx.bpf.c` + `xxx.h`（事件结构体）+ 可选的 `src/bpf_xxx.c`（用户态 ops）。
 - **能力**：把内置 BPF 程序产生的事件当作 tracepoint 用：`list` / `help` / 补全 / 通配符都能看到；字段与大小从 BTF 读出，
   `/EXPR/` 是内核态过滤（3.5）；样本经 `PERF_COUNT_SW_BPF_OUTPUT` 进 ring buffer，可与 tracepoint 一起 order、multi-trace、top、agg。
+  iterator 源（`SEC("iter/task")`，如 `bpf:iter_demo`）也一样用 `-e`，打开（enable）后读一遍所有任务并自行退出。
   - 两层接口：**源**（`bpf_event_source_*`：find / fields / size / desc / help / print，只读元信息，随进程存在）；
     **实例**（`bpf_event_new` / `_start` / `_free`：每个 tp 一个，自己 open、过滤、prepare、load 并 attach 一份 skeleton）。
   - 写一个新源：`.bpf.c` 里写 `BPF_EVENT_DESC("...")`、名为 `perf_events` 的 `PERF_EVENT_ARRAY` map、`DEFINE_EXPR_FILTER(struct 事件)`，
@@ -258,6 +259,9 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
     需要源自己的配置（跟踪进程、写 rodata）加 `ops->prepare`；结构体里有通用打印表达不了的内容（采样栈等）加 `ops->print`，`BPF_EVENT_OPS(xxx, &ops)` 注册。
     范例：`bpf_sched_rundelay.c`（单进程）。`bpf_kvm_exit` 分析器不是事件源：它自己 open 同一份
     skeleton（`kvm_exit.skel.h`），只共用 `bpf_event_scope` / `tp_bpf_scope()`，`kvm_exit_prepare()` 也只给它自己用。
+    写 iterator 源时在 include 前 `#define BPF_EVENT_ITER`（`bpf_event.bpf.h` 设输出 flags 0、`perf_events` 1 项，`bpf_event_output()` 过滤通过且输出成功后再写 1 字节 seq 令牌），
+    程序用 `SEC("iter/task")`、`ctx->task == NULL` 时返回 0、永远 `return 0`，事件结构体放可写内存（普通 `.bss` struct 即可）；
+    范例：`src/bpf-skel/iter_demo.bpf.c` + `iter_demo.h` + `iter_demo.c`。
   - **模块**：同样的源放在树外，`make M=dir`（`build/Makefile.bpf-event`）编成 `dir/xxx.event.so`，`make M=dir install` 装进默认目录，`make M=dir uninstall` 把它删掉，`make M=dir clean` 只清编译产物；
     `xxx.c` 是可选的 ops，`vmlinux.h` 可换成目标内核的（如 vmf）。第一次查询注册表时从 `$PERF_PROF_BPF_EVENT_PATH` 与
     `/usr/lib64/perf-prof/bpf-events` `dlopen()`，构造函数照常注册，之后与内置源无区别；`help` 多一行 `module:`。
@@ -282,6 +286,17 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
     多个进程时源自行决定（现有两个源都拒绝）。`--cgroups` 被拒绝，`--exclude-*` 提示不生效（BPF 程序对所有任务运行）。
   - **启动顺序**：`prof_dev_bpf_start()` 在 `perf_evlist__open()` 之后、`prof->filter()` 之前，此时才 load 并把 fd 放进 map；
     用户态过滤器先编译，BPF 后端失败（如旧内核的有符号除法）时事件不带内核过滤器重新启动，并退到用户态过滤（`tp->ftrace_filter`）。
+  - **iterator 源**：`source_parse()` 只按 `bpf_program__expected_attach_type() == BPF_TRACE_ITER` 识别，要求只有一个 iter 程序、
+    `perf_events` `max_entries == 1`。evsel 是绑定到 `bpf_event.c` 全局单例读线程（首次 iter 源 `bpf_event_new()` 创建）的单个 per-task 事件，
+    `-C` 不决定绑定，scope 仍传给 `ops->prepare()`；`bpf_event_new()` 强制 `wakeup_events=1`、`watermark=0`，map 只写 key 0。
+    `bpf_event_start()` 成功后把内嵌的 `iter_start_hook` / `iter_stop_hook` 挂到 `dev->enable_hooks` / `disable_hooks`，
+    `prof_dev_enable()` / `prof_dev_disable()` 执行钩子：enable 后 `bpf_iter_create()` 并提交读任务，disable 时撤回在读任务并关 iter fd。
+    读线程一次只做一个读任务，`read(iter_fd, tokbuf, K)` 的令牌数
+    `K = min(4096, dev->pages * page_size / (header + perf_sample_max_size + 64))`（`bpf_event_iter_chunk()`）；完成后写 notify eventfd，
+    主线程回调先 `prof_dev_drain_evsel()` 排空该 evsel 的 ring 再提交下一批。单次源（缺省或 `period=0`）EOF 时关闭自己的 fd/link/BPF 对象并
+    `prof_dev_close_evsel()`：同 dev 还有其它 poll fd 时 dev 不关，`nr_pollfd` 归 0 才由框架关闭。事件 ATTR `period=<时间>`（s/ms/us/ns，缺省 ns）
+    只对 iter 源有效（解析在 `tep.c`，对其它事件报错）；`period > 0` 为周期源：每轮 EOF 后关本轮 iter fd、
+    保留 link/skel/evsel/ring，用内嵌 `struct timer`（oneshot，从上一轮 EOF 起算）到期新建 iter fd 读下一轮，disable 时取消定时。`bpf_event_free()` 摘钩子、取消读、释放资源，只由 `tp_list_free()` 调用一次。
   - **样本头的 comm / pid 是运行 BPF 程序的任务**，不一定是事件描述的任务；要给用户看的任务写在结构体里。
   - **JIT 函数的符号**：`tp_bpf_start()` 启动后调 `bpf_event_ksyms()`，把每个已 attach 程序的 JIT 函数（`bpf_prog_<tag>_<name>`，
     地址与名字取自 `BPF_OBJ_GET_INFO_BY_FD`）交给 `global_ksyms_add_dyn()` 登记，`tp_list_free()` 时注销。内核符号在 init

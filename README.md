@@ -259,6 +259,10 @@ EVENT: sys:name[/filter/ATTR/ATTR/.../]
        a C expression of the event's fields, run in the kernel: events that
        do not match are never sent to userspace. Sampled only (no counting),
        `-p/-t` trace at most one process, --cgroups is not supported.
+       An iterator source (BPF_TRACE_ITER, e.g. bpf:iter_demo with
+       SEC("iter/task")) scans the tasks once when enabled and exits by
+       itself; its event ATTR period=<time> (s/ms/us/ns) sets the scan
+       period, unset or 0 for one-shot, >0 rescans every period.
 ```
 
 #### Filter Syntax (in-kernel execution)
@@ -282,6 +286,7 @@ EVENT: sys:name[/filter/ATTR/ATTR/.../]
 stack                    # Enable call stack
 alias=str                # Event alias
 max-stack=int            # Max stack depth
+period=time              # BPF iterator events: scan period (s/ms/us/ns); unset/0: one-shot
 key=EXPR                 # Event key for correlation
 top-by=EXPR              # Sort field
 comm=EXPR                # Process name display

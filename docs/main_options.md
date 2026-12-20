@@ -272,8 +272,8 @@ perf-prof 工具提供了丰富的选项参数，用于控制分析器的行为�
   - **变量名**: `events`
   - **类型**: string
   - **可重复**: 对于`multi-trace`、`syscalls`、`kmemprof`、`nested-trace`、`rundelay`为true，其他为false
-  - **值描述**: 支持多个事件，逗号分隔，参考"perf-prof 事件格式"
-  - **示例**: ["sched:sched_wakeup", "kprobe:try_to_wake_up", "kprobe:kvm:vcpu_load", "uprobe:/lib64/libc.so.6:printf", "bpf:sched_rundelay/rundelay>1000000/", "sched:sched_wakeup,sched:sched_switch"]
+  - **值描述**: 支持多个事件，逗号分隔，参考"perf-prof 事件格式"。BPF iterator 事件源（如 `bpf:iter_demo`）缺省读一遍后退出，可用事件属性 `period=<时间>` 指定扫描周期（仅 iterator 源支持；缺省或 `period=0` 为单次，`>0` 时每 period 再读一轮）
+  - **示例**: ["sched:sched_wakeup", "kprobe:try_to_wake_up", "kprobe:kvm:vcpu_load", "uprobe:/lib64/libc.so.6:printf", "bpf:sched_rundelay/rundelay>1000000/", "bpf:iter_demo", "bpf:iter_demo//period=0/", "sched:sched_wakeup,sched:sched_switch"]
 
 - `-F, --freq <n>`               指定采样频率
   - **变量名**: `freq`
@@ -294,7 +294,7 @@ perf-prof 工具提供了丰富的选项参数，用于控制分析器的行为�
 - `--period <ns>`                指定采样周期，单位：s/ms/us/ns，不指定默认是ns
   - **变量名**: `period`
   - **类型**: string
-  - **值描述**: 不支持浮点数，支持时间单位：s、ms、us、ns，无单位默认ns
+  - **值描述**: 不支持浮点数，支持时间单位：s、ms、us、ns，无单位默认ns；与事件属性 `period=`（只用于 BPF iterator 事件源）无关
   - **值模式**: `^[0-9]+(s|ms|us|ns)?$`
   - **示例**: ["10ms", "1000000", "1s", "500us"]
 

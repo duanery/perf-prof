@@ -11,6 +11,7 @@
   - 需要 root 权限或 CAP_PERFMON 能力
   - kprobe/uprobe 需要内核 CONFIG_KPROBES 支持
   - BPF 过滤器需要较新内核支持 (4.1+)
+  - BPF iterator 事件源（如 `bpf:iter_demo`）需要内核支持 `iter/task` (5.8+)
 - **参与联合分析**: 作为联合分析主体，可通过 `profiler[/option/]` 语法嵌入其他分析器作为事件源
 
 ## 基础用法
@@ -37,7 +38,7 @@ perf-prof trace -e EVENT [--overwrite] [-g [--flame-graph file [-i INT]]]
   - **kretprobe**: `kretprobe[:module]:fn[/filter/ATTR/.../]` 或 `kretprobe:0xADDR[/filter/ATTR/.../]` - 内核函数返回探针
   - **uprobe**: `uprobe:BINARY:fn[+off][/filter/ATTR/.../]` 或 `uprobe:BINARY:offset[/filter/ATTR/.../]` - 用户态函数探针
   - **uretprobe**: `uretprobe:BINARY:fn[/filter/ATTR/.../]` 或 `uretprobe:BINARY:offset[/filter/ATTR/.../]` - 用户态函数返回探针
-  - **bpf**: `bpf:name[/EXPR/ATTR/.../]` - 内置 BPF 程序产生的事件（`perf-prof list bpf`），EXPR 是以事件字段为变量的 C 表达式，在内核态过滤；只能采样，`-p/-t` 最多一个进程，不支持 `--cgroups`、`push=`/`pull=`
+  - **bpf**: `bpf:name[/EXPR/ATTR/.../]` - 内置 BPF 程序产生的事件（`perf-prof list bpf`），EXPR 是以事件字段为变量的 C 表达式，在内核态过滤；只能采样，`-p/-t` 最多一个进程，不支持 `--cgroups`、`push=`/`pull=`。iterator 源（`SEC("iter/task")`，如 `bpf:iter_demo`）读一遍所有任务后自行退出，事件属性 `period=<时间>` 仅对 iterator 源有效（缺省或 0 为单次，>0 时每 period 再读一轮）
   - **通配符**: 支持 `*, ?, []` 通配符匹配多个事件
 - `-g, --call-graph`: 启用调用图记录，为所有事件记录调用栈
 - `--flame-graph <file>`: 指定折叠栈输出文件，生成火焰图格式数据
@@ -70,6 +71,7 @@ perf-prof trace -e EVENT [--overwrite] [-g [--flame-graph file [-i INT]]]
 - `cpus=cpu[-cpu]`: 指定 CPU 范围
 - `exec=EXPR`: 执行表达式
 - `push/pull`: 事件传播（跨主机/跨虚拟机）
+- `period=time`: BPF iterator 事件源的扫描周期（s/ms/us/ns）；缺省或 0 为单次，>0 时每 period 再读一轮
 
 ### 事件处理
 - **排序依赖**: 使用 `--order` 时按时间戳排序，多 CPU 事件归并

@@ -166,7 +166,8 @@
         <li><span class="zh"><code>/EXPR/</code> 是 C 表达式，编译成 eBPF 注入 BPF 程序，在内核中过滤</span><span class="en"><code>/EXPR/</code> is a C expression compiled to eBPF and injected into the program — filtered in the kernel</span></li>
         <li><span class="zh">字段来自 BTF：<code>help</code> 查看说明，python / sql 直接按字段读取</span><span class="en">Fields come from BTF: <code>help</code> documents them; python / sql read them by name</span></li>
         <li><span class="zh">BPF 后端不支持的表达式（如旧内核的有符号除法）回退到用户态过滤</span><span class="en">Expressions the BPF backend can't run (e.g. signed division on old kernels) fall back to user-space filtering</span></li>
-        <li><span class="zh">现有事件源：<code>bpf:sched_rundelay</code>（调度延迟）等</span><span class="en">Available: <code>bpf:sched_rundelay</code> (run delay) and others</span></li>
+        <li><span class="zh">现有事件源：<code>bpf:sched_rundelay</code>（调度延迟）、<code>bpf:iter_demo</code>（iterator 示例）等</span><span class="en">Available: <code>bpf:sched_rundelay</code> (run delay), <code>bpf:iter_demo</code> (iterator demo) and others</span></li>
+        <li><span class="zh">iterator 源：<code>bpf:iter_demo</code>（<code>iter/task</code>）打开后读一遍所有任务并自行退出；事件属性 <code>period=</code> 预留周期扫描（周期源暂未实现）</span><span class="en">Iterator source: <code>bpf:iter_demo</code> (<code>iter/task</code>) scans every task once and exits; event ATTR <code>period=</code> reserves periodic scans (not implemented yet)</span></li>
         <li><span class="zh">BPF 事件模块：自写的 <code>xxx.bpf.c</code> 用 <code>make M=dir</code> 编成 <code>xxx.event.so</code>，装进 <code>/usr/lib64/perf-prof/bpf-events/</code> 或用 <code>PERF_PROF_BPF_EVENT_PATH</code> 指定，运行时加载为 <code>bpf:xxx</code>，用法与内置事件一致</span><span class="en">BPF event modules: <code>make M=dir</code> builds your <code>xxx.bpf.c</code> into <code>xxx.event.so</code>; install it under <code>/usr/lib64/perf-prof/bpf-events/</code> or set <code>PERF_PROF_BPF_EVENT_PATH</code>, and it loads as <code>bpf:xxx</code></span></li>
       </ul>
       <div class="flowline">
@@ -178,7 +179,10 @@
 <pre><code><span class="c"># fields and description, from BTF</span>
 perf-prof trace -e <span class="v">bpf:sched_rundelay</span> help
 
-<span class="c"># run delay &gt; 1ms, filtered in the kernel</span>
+<span class="c"># iterator source: scan every task once, then exit</span>
+perf-prof trace -e <span class="v">bpf:iter_demo</span>
+perf-prof trace -e '<span class="v">bpf:iter_demo</span>/<span class="s">pid&lt;10</span>/'</code></pre>
+<pre><code><span class="c"># run delay &gt; 1ms, filtered in the kernel</span>
 perf-prof trace -e '<span class="v">bpf:sched_rundelay</span>/<span class="s">rundelay&gt;1000000</span>/' -C 0
 
 <span class="c"># aggregate with SQL every second</span>
