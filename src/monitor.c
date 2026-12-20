@@ -3197,6 +3197,7 @@ int prof_dev_enable(struct prof_dev *dev)
     struct prof_dev *child, *tmp;
     struct timespec before_enable, after_enable;
     u64 enable_cost;
+    struct prof_dev_hook *hook, *next_hook;
 
     if (!dev ||
         dev->state == PROF_DEV_STATE_ACTIVE ||
@@ -3234,8 +3235,12 @@ int prof_dev_enable(struct prof_dev *dev)
     if (prof->enabled)
         prof->enabled(dev);
 
-    if (dev->state == PROF_DEV_STATE_ACTIVE)
+    if (dev->state == PROF_DEV_STATE_ACTIVE) {
+        list_for_each_entry_safe(hook, next_hook, &dev->enable_hooks, node)
+            hook->fn(hook);
+
         workload_start(&env->workload);
+    }
 
     prof_dev_put(dev);
 
@@ -3246,6 +3251,7 @@ int prof_dev_disable(struct prof_dev *dev)
 {
     struct perf_evlist *evlist = dev->evlist;
     struct prof_dev *source, *child, *tmp;
+    struct prof_dev_hook *hook, *next_hook;
 
     if (dev->state < PROF_DEV_STATE_ACTIVE)
         return 0;
@@ -3267,6 +3273,9 @@ int prof_dev_disable(struct prof_dev *dev)
     // Disable subsequent interval_handle() calls.
     if (dev->env->interval)
         timer_cancel(&dev->timer);
+
+    list_for_each_entry_safe(hook, next_hook, &dev->disable_hooks, node)
+        hook->fn(hook);
 
     perf_evlist__disable(evlist);
 
