@@ -498,6 +498,7 @@ struct option main_options[] = {
                                                                 "      max-stack=int : sample_max_stack\n"
                                                                 "      alias=str: event alias\n"
                                                                 "      batch=N: batch N events before processing, Dflt: use watermark\n"
+                                                                "      period=time: BPF iterator events, scan period; unset or 0: one-shot\n"
                                                                 "      exec=EXPR: a public expression executed by any profiler\n"
                                                                 "      cpus=cpu[-cpu]: attach to a different cpu list.\n"
                                                                 "      top-by=EXPR: add to top, sort by this field\n"

@@ -1538,6 +1538,25 @@ struct tp_list *tp_list_new(struct prof_dev *dev, char *event_str)
                 } else if (strcmp(attr, "batch") == 0) {
                     tp->batch = value ? atoi(value) : 1;
                     if (tp->batch < 1) tp->batch = 1;
+                } else if (strcmp(attr, "period") == 0) {
+                    char *end = NULL;
+                    unsigned long ns;
+
+                    if (!tp->bpf_src || !bpf_event_source_is_iter(tp->bpf_src)) {
+                        fprintf(stderr, "%s:%s: period= is only supported by BPF iterator events\n",
+                                sys, name);
+                        goto err_out;
+                    }
+                    if (!value || !value[0]) {
+                        fprintf(stderr, "Syntax error: period= needs a time value\n");
+                        goto err_out;
+                    }
+                    ns = nsparse(value, &end);
+                    if (!end || *end != '\0') {
+                        fprintf(stderr, "Syntax error: invalid period value: %s\n", value);
+                        goto err_out;
+                    }
+                    tp->period = ns;
                 } else if (*attr) {
                     fprintf(stderr, "Syntax error: Unknown attr %s\n", attr);
                     goto err_out;
@@ -2023,6 +2042,7 @@ struct perf_evsel *tp_evsel_new(struct tp *tp, struct perf_event_attr *tmpl)
 
     if (tp_is_bpf(tp)) {
         struct bpf_event_scope scope;
+        struct bpf_event_config config;
         int cpu_list[perf_cpu_map__nr(tp->cpus ? : tp->dev->cpus)];
         int tgids[perf_thread_map__nr(tp->dev->threads)];
         struct env *env = tp->dev->env;
@@ -2043,7 +2063,9 @@ struct perf_evsel *tp_evsel_new(struct tp *tp, struct perf_event_attr *tmpl)
         // tp->cpus is in the scope: the evsel has the cpus of the instance.
         if (tp_bpf_scope(tp->dev, tp->cpus, &scope, cpu_list, tgids) < 0)
             return NULL;
-        tp->bpf = bpf_event_new(tp->bpf_src, &scope, attr);
+        config.scope = scope;
+        config.period = tp->period;
+        tp->bpf = bpf_event_new(tp->bpf_src, &config, attr, tp->dev);
         evsel = tp->bpf ? bpf_event_evsel(tp->bpf) : NULL;
     } else
         evsel = perf_evsel__new(attr);

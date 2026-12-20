@@ -16,6 +16,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <errno.h>
 
 /* The module wrappers below are for the sources outside the tree as well, which
@@ -37,12 +38,14 @@ struct bpf_object;
 struct perf_evsel;
 struct perf_event_attr;
 struct global_var_declare;
+struct prof_dev;
 struct bpf_event_source;    /* a registered source, lives for the whole process */
 
 /* A JITed BPF function: @addr for @len bytes, named as in /proc/kallsyms. */
 typedef void (*bpf_event_ksym_fn)(void *priv, unsigned long long addr,
                                   unsigned int len, const char *name);
 struct bpf_event;           /* an instance: a BPF_OUTPUT evsel and, once started, a loaded BPF object */
+struct bpf_event_config;    /* bpf_event_new() configuration */
 
 /* ---- registration: used by bpf_event.tmpl.c and a source's own .c ---- */
 
@@ -159,6 +162,8 @@ const char *bpf_event_source_name(struct bpf_event_source *src);
 struct global_var_declare *bpf_event_source_fields(struct bpf_event_source *src);
 int bpf_event_source_size(struct bpf_event_source *src);            /* sizeof the event; negative: failed */
 const char *bpf_event_source_desc(struct bpf_event_source *src);    /* BPF_EVENT_DESC(); "" if failed */
+/* Whether the source is a BPF iterator (its program has BPF_TRACE_ITER). */
+bool bpf_event_source_is_iter(struct bpf_event_source *src);
 /* Description, then every member's type, offset, size and sign, as a tracefs format does. */
 void bpf_event_source_help(struct bpf_event_source *src);
 /*
@@ -169,18 +174,28 @@ void bpf_event_source_print(struct bpf_event_source *src, const void *data, int 
 
 /* ---- instances: new -> start -> free ---- */
 
+/* Configuration of one bpf_event instance: what to trace + the iter period ATTR. */
+struct bpf_event_config {
+    struct bpf_event_scope scope;   /* what to trace */
+    uint64_t period;                /* iter sources: ns; 0 = one-shot, >0 = periodic */
+};
+
 /*
  * Create an instance and its BPF_OUTPUT evsel, from @tmpl with type/config
- * replaced and inherit cleared. The evsel has its own cpus and a dummy
- * thread: @scope->cpus for SCOPE_CPU, every online cpu for SCOPE_PROCESS.
- * @scope is copied. NULL on failure, reported: a SCOPE_PROCESS the source has
- * no prepare for, a counting @tmpl (sample_period 0), or no memory.
+ * replaced and inherit cleared. A non-iter source's evsel has its own cpus and
+ * a dummy thread: @scope->cpus for SCOPE_CPU, every online cpu for
+ * SCOPE_PROCESS. An iterator source's evsel is a single per-task event bound
+ * to the module's iterator reader thread. @config is copied. NULL on failure,
+ * reported: a SCOPE_PROCESS the source has no prepare for, a counting @tmpl
+ * (sample_period 0), or no memory.
  *
  * The caller adds the evsel to its evlist, which deletes it; the instance
  * only remembers it. Its cpus and threads must be left alone.
  */
-struct bpf_event *bpf_event_new(struct bpf_event_source *src, const struct bpf_event_scope *scope,
-                                const struct perf_event_attr *tmpl);
+struct bpf_event *bpf_event_new(struct bpf_event_source *src,
+                                const struct bpf_event_config *config,
+                                const struct perf_event_attr *tmpl,
+                                struct prof_dev *dev);
 struct perf_evsel *bpf_event_evsel(struct bpf_event *ev);
 
 /*
@@ -189,6 +204,8 @@ struct perf_evsel *bpf_event_evsel(struct bpf_event *ev);
  * If @filter cannot go into the kernel (a construct the BPF backend lacks, or
  * the verifier rejecting the program with it) and BPF_EVENT_USERSPACE_OK is
  * given, start over without it.
+ * An iterator source is hooked into @dev at this point: it starts reading
+ * when the device is enabled and stops when it is disabled.
  *   0: started, @filter (if any) runs in the kernel.
  *   1: started without @filter; only with USERSPACE_OK, the caller filters.
  *   negative errno: failed, reported, and the instance is not started.
@@ -214,10 +231,13 @@ static inline const char *bpf_event_source_name(struct bpf_event_source *src) { 
 static inline struct global_var_declare *bpf_event_source_fields(struct bpf_event_source *src) { return NULL; }
 static inline int bpf_event_source_size(struct bpf_event_source *src) { return -1; }
 static inline const char *bpf_event_source_desc(struct bpf_event_source *src) { return ""; }
+static inline bool bpf_event_source_is_iter(struct bpf_event_source *src) { return false; }
 static inline void bpf_event_source_help(struct bpf_event_source *src) { }
 static inline void bpf_event_source_print(struct bpf_event_source *src, const void *data, int size) { }
-static inline struct bpf_event *bpf_event_new(struct bpf_event_source *src, const struct bpf_event_scope *scope,
-                                              const struct perf_event_attr *tmpl) { return NULL; }
+static inline struct bpf_event *bpf_event_new(struct bpf_event_source *src,
+                                              const struct bpf_event_config *config,
+                                              const struct perf_event_attr *tmpl,
+                                              struct prof_dev *dev) { return NULL; }
 static inline struct perf_evsel *bpf_event_evsel(struct bpf_event *ev) { return NULL; }
 static inline int bpf_event_start(struct bpf_event *ev, const char *filter, int flags, int verbose) { return -EOPNOTSUPP; }
 static inline void *bpf_event_skel(struct bpf_event *ev) { return NULL; }

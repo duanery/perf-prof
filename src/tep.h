@@ -160,6 +160,7 @@ struct tp {
     // bpf:xxx, see bpf_event.h
     struct bpf_event_source *bpf_src;
     struct bpf_event *bpf;  // created by tp_evsel_new(), freed by tp_list_free()
+    u64 period;             // iter source: ATTR period= in ns; 0 = one-shot
 };
 
 struct tp_list {
