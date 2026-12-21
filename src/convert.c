@@ -602,13 +602,15 @@ int perf_event_convert_init(struct prof_dev *dev)
     u64 sample_type = 0;
     int err;
 
-    err = perf_sample_time_init(dev);
-
     if (!env->tsc && !env->kvmclock && !env->clock_offset) {
+        if (perf_sample_pos_init(dev) < 0)
+            return -1;
+        dev->time_ctx.last_evtime.clock = ULLONG_MAX;
         dev->convert.need_conv = CONVERT_NONE;
         return 0;
     }
 
+    err = perf_sample_time_init(dev);
     if (err < 0)
         return -1;
 
