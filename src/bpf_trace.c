@@ -3,10 +3,15 @@
  * bpf-trace: the lightweight profiler for BPF events (bpf:xxx).
  *
  * Samples PERF_SAMPLE_RAW and PERF_SAMPLE_ID -- no TID, CPU, PERIOD or
- * callchain -- and prints each event's fields with bpf_event_source_print().
- * With --order the sample also carries PERF_SAMPLE_TIME so events on several
- * CPUs can be sorted by time. When more than one event is traced, the event
- * name, without the bpf: prefix, is printed before the fields.
+ * callchain -- and prints each event with bpf_event_source_print(). With
+ * --order the sample also carries PERF_SAMPLE_TIME so events on several CPUs
+ * can be sorted by time.
+ *
+ * With one event, bpf_event_print_row() gives the source its row
+ * number so it can print a header line, align columns and add columns; if
+ * the source has no ops->print_row it falls back to the inline format. With
+ * more than one event, the event name, without the bpf: prefix, is printed
+ * before the inline fields.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -136,9 +141,14 @@ static void bpf_trace_sample(struct prof_dev *dev, union perf_event *event, int 
     if (!tp)
         return;
     bpf_trace_raw(event, ctx->has_time, &data, &size);
-    if (ctx->tp_list->nr_real_tp > 1)
+    if (ctx->tp_list->nr_real_tp > 1) {
         printf("%s: ", tp->name);
-    bpf_event_source_print(tp->bpf_src, data, size);
+        bpf_event_source_print(tp->bpf_src, data, size);
+    } else if (tp->bpf) {
+        bpf_event_print_row(tp->bpf, data, size);
+    } else {
+        bpf_event_source_print(tp->bpf_src, data, size);
+    }
 }
 
 static void bpf_trace_help(struct help_ctx *hctx)
@@ -168,12 +178,15 @@ static const char *bpf_trace_desc[] = PROFILER_DESC("bpf-trace",
     "SYNOPSIS",
     "    A lightweight profiler for BPF event sources (bpf:xxx, see 'list bpf').",
     "    It samples PERF_SAMPLE_RAW and PERF_SAMPLE_ID, does not support stacks,",
-    "    then prints each event's fields with bpf_event_source_print(). With",
-    "    --order it also samples PERF_SAMPLE_TIME to sort events by time.",
+    "    then prints each event with bpf_event_source_print(). With --order it",
+    "    also samples PERF_SAMPLE_TIME to sort events by time.",
     "",
-    "    With one event, each line starts with the fields. With more than one,",
-    "    the event name without the bpf: prefix is printed before them, e.g.",
-    "    'sched_rundelay: rundelay=... comm=...'.",
+    "    With one event, the event source's print_row() callback, when it has",
+    "    one, prints the whole row: it knows the row number (reset at every",
+    "    iterator round) and may print a header line, align or add columns.",
+    "    Otherwise the fields are printed generically from BTF. With more than",
+    "    one event, the event name without the bpf: prefix is printed before",
+    "    the inline fields, e.g. 'sched_rundelay: rundelay=... comm=...'.",
     "",
     "EXAMPLES",
     "    "PROGRAME" bpf-trace -e bpf:iter_demo",
