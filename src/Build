@@ -39,15 +39,16 @@ perf-prof-y += llcstat.o
 perf-prof-y += tlbstat.o
 perf-prof-y += list.o
 perf-prof-y += kcore.o
-perf-prof-$(CONFIG_LIBBPF) += bpf_kvm_exit.o
-perf-prof-$(CONFIG_LIBBPF) += bpf_expr_filter.o
-perf-prof-$(CONFIG_LIBBPF) += bpf_event.o
-perf-prof-$(CONFIG_LIBBPF) += comm_bpf.o
-perf-prof-$(CONFIG_LIBBPF) += bpf_sched_rundelay.o
-perf-prof-$(CONFIG_LIBBPF) += bpf_trace.o
 perf-prof-y += misc.o
 perf-prof-y += sql.o
 perf-prof-$(CONFIG_LIBPYTHON) += python.o
 ifneq ($(PYTHON_HOME),)
 CFLAGS_python.o := -DPYTHON_HOME=$(PYTHON_HOME)
 endif
+
+perf-prof-$(CONFIG_LIBBPF) += bpf_kvm_exit.o
+perf-prof-$(CONFIG_LIBBPF) += bpf_expr_filter.o
+perf-prof-$(CONFIG_LIBBPF) += bpf_event.o
+perf-prof-$(CONFIG_LIBBPF) += comm_bpf.o
+perf-prof-$(CONFIG_LIBBPF) += bpf_sched_rundelay.o
+perf-prof-$(CONFIG_LIBBPF) += bpf_trace.o
