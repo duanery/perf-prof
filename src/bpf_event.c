@@ -103,6 +103,7 @@ struct bpf_event {
     void *s;                            /* the skeleton, once started */
     struct prof_dev *dev;               /* the device this event belongs to */
     u64 iter_period;                    /* iter source: ns; 0 = one-shot, >0 = periodic */
+    u64 next_row;                       /* simple format: row of the next event printed */
 
     /* Iterator source state, owned by the module's reader worker. */
     struct bpf_link *iter_link;
@@ -1070,6 +1071,7 @@ static int bpf_event_iter_round_start(struct bpf_event *ev)
         ev->iter_k = k;
     }
     ev->iter_fd = fd;
+    ev->next_row = 0;
     iter_worker_submit(ev);
     return 0;
 }
@@ -1597,6 +1599,22 @@ void bpf_event_ksyms(struct bpf_event *ev, bpf_event_ksym_fn fn, void *priv)
     obj = ev->src->skel->obj(ev->s);
     bpf_object__for_each_program(prog, obj)
         prog_ksyms(ev->src, prog, fn, priv);
+}
+
+void bpf_event_print_row(struct bpf_event *ev, const void *data, int size)
+{
+    struct bpf_event_source *src;
+
+    if (!ev || source_parse(ev->src) < 0) {
+        printf("\n");
+        return;
+    }
+    src = ev->src;
+    if (src->ops && src->ops->print_row) {
+        src->ops->print_row(data, size, ev->next_row++);
+        return;
+    }
+    bpf_event_source_print(src, data, size);
 }
 
 /*

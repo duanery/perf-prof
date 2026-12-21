@@ -91,13 +91,22 @@ struct bpf_event_ops {
      */
     int (*prepare)(void *s, const struct bpf_event_scope *scope);
     /*
-     * Print the fields of one event (the header -- comm, pid, cpu, time -- is
-     * printed by the caller), ending with a newline. For structs the generic
-     * BTF printing cannot express, such as a stack the source sampled itself.
-     * @size is the raw size, which may include padding added by the kernel.
-     * NULL: print generically from BTF.
+     * Print the fields of one event on a line the caller has already
+     * prefixed (comm, pid, cpu, time, event name, ...), ending with a
+     * newline. For structs the generic BTF printing cannot express, such as
+     * a stack the source sampled itself. @size is the raw size, which may
+     * include padding added by the kernel. NULL: print generically from BTF.
      */
     void (*print)(const void *data, int size);
+    /*
+     * Print the event in the simple format, where the caller has not
+     * printed a prefix: the source owns the whole output, may print a
+     * header line, align columns and add columns, ending with a newline.
+     * @row is the 0-based row of the event in this instance; an iterator
+     * source starts at 0 again for every round. NULL: fall back to print()
+     * or the generic BTF printing.
+     */
+    void (*print_row)(const void *data, int size, uint64_t row);
 };
 
 /*
@@ -107,7 +116,7 @@ struct bpf_event_ops {
  * is refused if perf-prof has another: bump it with any change to them that
  * an already built module would not survive.
  */
-#define BPF_EVENT_ABI 1
+#define BPF_EVENT_ABI 2
 
 /*
  * Called from the constructors, of perf-prof itself or of a module being
@@ -168,7 +177,7 @@ bool bpf_event_source_is_iter(struct bpf_event_source *src);
 void bpf_event_source_help(struct bpf_event_source *src);
 /*
  * Print the fields of one event: ops->print if the source has it, otherwise
- * " a=1 b=2 comm=x\n" from BTF. Fields past @size are left out.
+ * "a=1 b=2 comm=x\n" from BTF. Fields past @size are left out.
  */
 void bpf_event_source_print(struct bpf_event_source *src, const void *data, int size);
 
@@ -220,6 +229,14 @@ void *bpf_event_skel(struct bpf_event *ev);
  * addresses cannot be read (no JIT, or kptr_restrict).
  */
 void bpf_event_ksyms(struct bpf_event *ev, bpf_event_ksym_fn fn, void *priv);
+/*
+ * Print one event in the simple format (no caller prefix), using @ev's row
+ * counter: ops->print_row if the source has it, otherwise
+ * bpf_event_source_print(). The row counter is advanced when print_row is
+ * used; it is reset for every iterator round.
+ */
+void bpf_event_print_row(struct bpf_event *ev, const void *data, int size);
+
 /* Detach and destroy, in any order with closing the evsel. NULL is a no-op. */
 void bpf_event_free(struct bpf_event *ev);
 
@@ -242,6 +259,7 @@ static inline struct perf_evsel *bpf_event_evsel(struct bpf_event *ev) { return 
 static inline int bpf_event_start(struct bpf_event *ev, const char *filter, int flags, int verbose) { return -EOPNOTSUPP; }
 static inline void *bpf_event_skel(struct bpf_event *ev) { return NULL; }
 static inline void bpf_event_ksyms(struct bpf_event *ev, bpf_event_ksym_fn fn, void *priv) { }
+static inline void bpf_event_print_row(struct bpf_event *ev, const void *data, int size) { }
 static inline void bpf_event_free(struct bpf_event *ev) { }
 
 #endif
