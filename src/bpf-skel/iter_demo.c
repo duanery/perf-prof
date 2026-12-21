@@ -32,8 +32,25 @@ static void iter_demo_print(const void *data, int size)
            (int)strnlen(e->comm, sizeof(e->comm)), e->comm);
 }
 
+static void iter_demo_print_row(const void *data, int size, uint64_t row)
+{
+    const struct iter_demo_event *e = data;
+
+    if (size < (int)sizeof(*e)) {
+        printf("\n");
+        return;
+    }
+    if (row == 0)
+        printf("%-10s %-10s %-11s %-10s %s\n",
+               "tgid", "pid", "prio", "policy", "comm");
+    printf("%-10u %-10u %-11d %-10u %.*s\n",
+           e->tgid, e->pid, e->prio, e->policy,
+           (int)strnlen(e->comm, sizeof(e->comm)), e->comm);
+}
+
 static const struct bpf_event_ops iter_demo_ops = {
     .prepare = iter_demo_prepare,
     .print = iter_demo_print,
+    .print_row = iter_demo_print_row,
 };
 BPF_EVENT_OPS(iter_demo, &iter_demo_ops);
