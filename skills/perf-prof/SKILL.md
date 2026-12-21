@@ -152,7 +152,7 @@ make
 - [blktrace](references/profilers/blktrace.md) - 块设备IO分析：分析从IO请求创建到完成的整个生命周期，跟踪块设备上的IO延迟
 - [kvm-exit](references/profilers/kvm-exit.md) - KVM虚拟化退出延迟分析：分析KVM虚拟机退出(VM-Exit)到重新进入(VM-Entry)之间的延迟，统计不同退出原因的延迟分布
 - [trace](references/profilers/trace.md) - 事件追踪与打印：实时跟踪和显示内核/用户空间事件，是最基础和灵活的事件分析工具
-- [bpf-trace](references/profilers/bpf-trace.md) - BPF 事件轻量打印：采 PERF_SAMPLE_RAW | PERF_SAMPLE_ID（--order 加 PERF_SAMPLE_TIME）、不支持堆栈，用 bpf_event_source_print 打印 bpf:xxx 事件字段
+- [bpf-trace](references/profilers/bpf-trace.md) - BPF 事件轻量打印：采 PERF_SAMPLE_RAW | PERF_SAMPLE_ID（--order 加 PERF_SAMPLE_TIME）、不支持堆栈，用 bpf_event_print_row 打印单个 bpf:xxx 事件（源可用 ops->print_row 输出表头和对齐列）
 - [python](references/profilers/python.md) - Python脚本事件处理：将perf事件转换为PerfEvent对象，通过自定义Python脚本进行灵活分析，支持tracepoint和profiler事件源的联合分析
 - [breakpoint](references/profilers/breakpoint.md) - 硬件断点分析：利用CPU调试寄存器跟踪指定地址的读写执行，支持x86内核地址写入值解码
 
@@ -349,7 +349,8 @@ perf-prof top -h
    perf-prof trace -e 'bpf:iter_demo/pid<10/'          # iterator 源同样支持内核态过滤
    ```
    `/EXPR/` 是以事件字段为变量的 C 表达式；只能采样；`-p/-t` 最多一个进程；不支持 `--cgroups`、`push=`/`pull=`。
-   事件属性 `period=<时间>`（s/ms/us/ns）仅对 iterator 源有效，缺省或 `period=0` 为单次，`period>0` 时每 period 再读一轮。
+   事件属性 `period=<时间>`（s/ms/us/ns）仅对 iterator 源有效，缺省或 `period=0` 为单次，`period>0` 时每 period 再读一轮；
+   `bpf-trace` 指定 `-i` 且未指定 `period=` 时，默认周期取 `-i` 的毫秒值。
    python/sql 可按字段使用（没有 `common_*`）：`perf-prof sql -e bpf:sched_rundelay -i 1000 --query 'SELECT comm, MAX(rundelay) FROM sched_rundelay GROUP BY comm'`。
    样本头的 comm/pid 是运行 BPF 程序的任务，被描述的任务看事件里的 `comm`/`pid` 字段。
 

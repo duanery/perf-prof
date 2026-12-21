@@ -153,7 +153,8 @@ BPF 事件源必须遵守下面几条，不遵守的在编译期或 `help` 时�
 - 同名约束：`BPF_EVENT_OPS(wakeup, ...)` 的名字必须是**本模块**里某个源的名字，不会绑定到别的模块或内置源的名字上；绑不上会报 `BPF_EVENT_OPS(x) names no source of <path>`。
 - `scope->tgids` 已去重。一个进程能放进 rodata；多个进程要用 map，自己实现，不支持时返回 `-EOPNOTSUPP`。
 - `-C` 给出的 cpu 在 `scope->cpus[0 .. nr_cpus)`，是去重的 int 数组，模块不需要 libperf。源只想在这些 cpu 上干活时自己记下来，例如 `tests/bpf-event/ext_switch.c` 把它们写进 `.bss` 的 `work_cpus[]`，BPF 程序按 `bpf_get_smp_processor_id()` 查表跳过其他 cpu。
-- 若需要自定义打印（例如 `tests/bpf-event/ext_switch.c`，`perf-prof-devel` 也会装到文档目录作范例），实现 `print` 并挂到 `ops` 上即可（事件头部的时间戳、进程、CPU 已由调用方打好，`print` 只打字段并以 `\n` 结尾）：
+- 若需要自定义打印（例如 `tests/bpf-event/ext_switch.c`，`perf-prof-devel` 也会装到文档目录作范例），实现 `print` 并挂到 `ops` 上即可（事件头部的时间戳、进程、CPU 已由调用方打好，`print` 只打字段并以 `\n` 结尾）。
+  如果源想在 `bpf-trace` 简单格式下自己输出表头、对齐列或额外列，再实现 `print_row(data, size, row)`：它只在 `bpf-trace` 跟踪单个事件时调用，不打印行首前缀，`row` 是该实例的行号（0 起，iter 源每轮开始重置），源可在 `row == 0` 时输出表头。`print` 仍用于 `trace` 等标准格式和 `bpf-trace` 多事件的行内打印：
 
 ```c
 // wakeup.c
@@ -215,7 +216,7 @@ BPF_EVENT_OPS(wakeup, &wakeup_ops);
    `struct bpf_iter__<target>`）。以 iter/task 为例，`ctx->task == NULL` 时必须直接返回 0
    （`task_seq_stop()` 会这样调一次）；程序永远 `return 0`（非 0 会让 `read()` 得到 `-EAGAIN`）。
 3. 事件结构体放可写内存即可；单读线程顺序执行，普通 `.bss` 全局 struct 就够，不需要 per-cpu map。
-4. 用户态 `xxx.c` 仍是可选的（`prepare` / `print` 同 3.4）；iter 源默认不需要 `prepare`。
+4. 用户态 `xxx.c` 仍是可选的（`prepare` / `print` 同 3.4，`print_row` 同 3.4，可用 `row` 每轮重新输出表头）；iter 源默认不需要 `prepare`。
 5. 默认是单次源：enable 后读一遍所有对象，EOF 时关闭自身并移除 evsel。事件属性
    `period=<时间>`（s/ms/us/ns，仅 iter 源有效）缺省或 `period=0` 为单次；`> 0` 为周期源，
    每轮 EOF 后等 period 到期再新建 iter fd 读下一轮。

@@ -1,6 +1,6 @@
 # bpf-trace - BPF 事件轻量打印
 
-采样 `PERF_SAMPLE_RAW | PERF_SAMPLE_ID`（`--order` 时加 `PERF_SAMPLE_TIME`）、不支持堆栈的轻量分析器，通过 `bpf_event_source_print()` 打印 BPF 事件源（`bpf:xxx`）的字段。
+采样 `PERF_SAMPLE_RAW | PERF_SAMPLE_ID`（`--order` 时加 `PERF_SAMPLE_TIME`）、不支持堆栈的轻量分析器，通过 `bpf_event_source_print()` / `bpf_event_print_row()` 打印 BPF 事件源（`bpf:xxx`）的事件。
 
 ## 概述
 - **主要用途**: 以最小采样开销查看 BPF 事件源产生的事件。
@@ -27,6 +27,7 @@ perf-prof bpf-trace -e bpf:sched_rundelay help
 ```
 
 ### 输出格式
-- 单个事件：每行只输出字段。
-- 多个事件：每行先输出事件名（去掉 `bpf:` 前缀）加冒号空格，再输出字段；字段间单空格分隔，行尾无空格。
+- 单个事件：调用 `bpf_event_print_row()`，源的 `ops->print_row` 可按实例行号输出表头、对齐列和额外列（iter 源每轮行号重置）；否则回退 `ops->print` 或 BTF 通用 `field=value`。
+- 多个事件：每行先输出事件名（去掉 `bpf:` 前缀）加冒号空格，再输出行内字段；字段间单空格分隔，行尾无空格。
 - 默认采集 `PERF_SAMPLE_ID` 区分 evsel；`--order` 时额外采集 `PERF_SAMPLE_TIME`。
+- `-i` 对未指定 `period=` 的 iterator 事件源作为默认扫描周期（ms）；显式 `period=`（含 0）优先。iter 源每轮行号重置，单事件表头随之每轮重新输出。
