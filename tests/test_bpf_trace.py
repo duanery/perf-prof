@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import os
 import re
 
 import pytest
@@ -117,22 +118,48 @@ def test_not_found():
 
 
 ITER_PAT = re.compile(r'^\s*tgid=(\d+) pid=(\d+) prio=(-?\d+) policy=(\d+) comm=(.*?)\s*$')
+ITER_HEADER_PAT = re.compile(r'^tgid\s+pid\s+prio\s+policy\s+comm\s*$')
+ITER_ROW_PAT = re.compile(r'^(\d+)\s+(\d+)\s+(-?\d+)\s+(\d+)\s+(\S.*?)\s*$')
 
 
 @pytest.mark.skipif(kernel_release() < (5, 8), reason="iter/task needs Linux 5.8+")
 def test_iter_single_event(runtime, memleak_check):
-    # The iterator source runs once and exits by itself; output has fields only.
+    # The iterator source runs once and exits by itself; its print_row()
+    # prints a header once and aligns the fields in columns.
     lines = run_lines(['bpf-trace', '-e', 'bpf:iter_demo', '-m', '64'], runtime, memleak_check)
-    events = [m for m in (ITER_PAT.match(line) for line in lines) if m]
+    assert sum(1 for line in lines if ITER_HEADER_PAT.match(line)) == 1
+    events = [m for m in (ITER_ROW_PAT.match(line) for line in lines) if m]
     assert events
     assert not any('iter_demo' in line for line in lines)
 
 
 @pytest.mark.skipif(kernel_release() < (5, 8), reason="iter/task needs Linux 5.8+")
 def test_iter_two_events(runtime, memleak_check):
-    # Two events add the event name, without the bpf: prefix.
+    # Two events keep the inline format with the event name, without the bpf: prefix.
     lines = run_lines(['bpf-trace', '-e', 'bpf:iter_demo,bpf:iter_demo', '-m', '64'],
                       runtime, memleak_check)
     hits = [line for line in lines if line.startswith('iter_demo:')]
     assert hits
     assert all('iter_demo:' in line and 'bpf:iter_demo' not in line for line in hits)
+    events = [m for m in (ITER_PAT.match(line.split('iter_demo: ', 1)[1]) for line in hits) if m]
+    assert events
+    assert not any(ITER_HEADER_PAT.match(line) for line in lines)
+
+
+@pytest.mark.skipif(kernel_release() < (5, 8), reason="iter/task needs Linux 5.8+")
+def test_iter_interval_default_period(runtime, memleak_check):
+    # With -i and no period= attribute, an iterator source scans every interval.
+    lines = run_lines(['bpf-trace', '-e', f'bpf:iter_demo/pid=={os.getpid()}/',
+                       '-i', '100', '-N', '2', '-m', '64'], runtime, memleak_check)
+    hits = [m for m in (ITER_ROW_PAT.match(line) for line in lines) if m]
+    assert len(hits) >= 2
+
+
+@pytest.mark.skipif(kernel_release() < (5, 8), reason="iter/task needs Linux 5.8+")
+def test_iter_period_attr_overrides_interval(runtime, memleak_check):
+    # An explicit period=0 stays one-shot even when -i is given.
+    lines = run_lines(['bpf-trace', '-e',
+                       f'bpf:iter_demo/pid=={os.getpid()}//period=0/',
+                       '-i', '100', '-N', '2', '-m', '64'], runtime, memleak_check)
+    hits = [m for m in (ITER_ROW_PAT.match(line) for line in lines) if m]
+    assert len(hits) == 1
