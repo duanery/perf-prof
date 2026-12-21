@@ -27,7 +27,7 @@ static void iter_demo_print(const void *data, int size)
     const struct iter_demo_event *e = data;
 
     (void)size;
-    printf(" tgid=%u pid=%u prio=%d policy=%u comm=%.*s\n",
+    printf("tgid=%u pid=%u prio=%d policy=%u comm=%.*s\n",
            e->tgid, e->pid, e->prio, e->policy,
            (int)strnlen(e->comm, sizeof(e->comm)), e->comm);
 }

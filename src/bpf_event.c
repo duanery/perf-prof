@@ -653,6 +653,7 @@ void bpf_event_source_print(struct bpf_event_source *src, const void *data, int 
 {
     const struct btf_type *st;
     const struct btf_member *m;
+    bool first = true;
     int i;
 
     if (source_parse(src) < 0) {
@@ -684,7 +685,9 @@ void bpf_event_source_print(struct bpf_event_source *src, const void *data, int 
         if (btf_is_int(t) || btf_is_enum(t)) {
             if (msize != 1 && msize != 2 && msize != 4 && msize != 8)
                 continue;
-            printf(" %s=", name);
+            if (!first) printf(" ");
+            first = false;
+            printf("%s=", name);
             print_scalar(src, t, p, msize);
             continue;
         }
@@ -698,11 +701,14 @@ void bpf_event_source_print(struct bpf_event_source *src, const void *data, int 
             (esize != 1 && esize != 2 && esize != 4 && esize != 8))
             continue;
         n = msize / esize;
+
+        if (!first) printf(" ");
+        first = false;
         if (is_char(src, elem)) {
-            printf(" %s=%.*s", name, (int)strnlen(p, n), (const char *)p);
+            printf("%s=%.*s", name, (int)strnlen(p, n), (const char *)p);
             continue;
         }
-        printf(" %s={", name);
+        printf("%s={", name);
         for (j = 0; j < n; j++) {
             if (j)
                 printf(",");
