@@ -1557,6 +1557,7 @@ struct tp_list *tp_list_new(struct prof_dev *dev, char *event_str)
                         goto err_out;
                     }
                     tp->period = ns;
+                    tp->period_set = true;
                 } else if (*attr) {
                     fprintf(stderr, "Syntax error: Unknown attr %s\n", attr);
                     goto err_out;
