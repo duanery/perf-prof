@@ -152,6 +152,7 @@ make
 - [blktrace](references/profilers/blktrace.md) - 块设备IO分析：分析从IO请求创建到完成的整个生命周期，跟踪块设备上的IO延迟
 - [kvm-exit](references/profilers/kvm-exit.md) - KVM虚拟化退出延迟分析：分析KVM虚拟机退出(VM-Exit)到重新进入(VM-Entry)之间的延迟，统计不同退出原因的延迟分布
 - [trace](references/profilers/trace.md) - 事件追踪与打印：实时跟踪和显示内核/用户空间事件，是最基础和灵活的事件分析工具
+- [bpf-trace](references/profilers/bpf-trace.md) - BPF 事件轻量打印：采 PERF_SAMPLE_RAW | PERF_SAMPLE_ID（--order 加 PERF_SAMPLE_TIME）、不支持堆栈，用 bpf_event_source_print 打印 bpf:xxx 事件字段
 - [python](references/profilers/python.md) - Python脚本事件处理：将perf事件转换为PerfEvent对象，通过自定义Python脚本进行灵活分析，支持tracepoint和profiler事件源的联合分析
 - [breakpoint](references/profilers/breakpoint.md) - 硬件断点分析：利用CPU调试寄存器跟踪指定地址的读写执行，支持x86内核地址写入值解码
 
@@ -219,7 +220,7 @@ make
   - 虚拟化退出耗时：`kvm-exit`
 - 状态监控：`task-state`,`oncpu`
   - 进程状态：`task-state`
-- 追踪分析：`trace`
+- 追踪分析：`trace`,`bpf-trace`
 - 脚本分析：`python`
 - 断点分析：`breakpoint`
 - 联合分析：`multi-trace`,`trace`,`python`
@@ -227,10 +228,10 @@ make
 **按事件依赖程度分类**
 - 无事件依赖类：`misc`,`kcore`,`list`,`usdt`,`help`
 - 内建事件类：`tlbstat`,`llcstat`,`hwstat`,`breakpoint`,`kvmmmu`,`irq-off`,`page-faults`,`ldlat-stores`,`ldlat-loads`,`oncpu`,`blktrace`,`kvm-exit`,`percpu-stat`,`watchdog`,`task-state`,`cpu-util`,`profile`,`split-lock`
-- 自定义事件类：`expr`,`stat`,`hrcount`,`event-care`,`hrtimer`,`rundelay`,`nested-trace`,`syscalls`,`kmemprof`,`multi-trace`,`top`,`agg`,`kmemleak`,`trace`,`sql`,`python`
+- 自定义事件类：`expr`,`stat`,`hrcount`,`event-care`,`hrtimer`,`rundelay`,`nested-trace`,`syscalls`,`kmemprof`,`multi-trace`,`top`,`agg`,`kmemleak`,`trace`,`bpf-trace`,`sql`,`python`
 
 **ebpf类**
-`bpf_kvm_exit`
+`bpf_kvm_exit`,`bpf-trace`
 
 ### 第三步：查看帮助与文档
 
