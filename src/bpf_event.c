@@ -51,8 +51,6 @@
 #include <expr.h>
 #include <bpf_event.h>
 
-#ifdef CONFIG_LIBBPF
-
 #include <bpf/libbpf.h>
 #include <bpf/btf.h>
 #include <bpf/bpf.h>
@@ -1633,5 +1631,3 @@ void bpf_event_free(struct bpf_event *ev)
     free((int *)ev->scope.tgids);
     free(ev);
 }
-
-#endif

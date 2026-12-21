@@ -32,8 +32,6 @@
 #include <monitor.h>
 #include <expr.h>
 
-#ifdef CONFIG_LIBBPF
-
 #include <linux/filter.h>
 #include <bpf/libbpf.h>
 #include <bpf/btf.h>
@@ -320,5 +318,3 @@ void bpf_expr_filter_help(struct bpf_object *obj)
     }
     free(declare);
 }
-
-#endif /* CONFIG_LIBBPF */
