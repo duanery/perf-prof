@@ -87,6 +87,12 @@ static int bpf_trace_init(struct prof_dev *dev)
             fprintf(stderr, "%s:%s: the stack attribute is not supported\n", tp->sys, tp->name);
             goto failed;
         }
+        /*
+         * With -i, an iterator source without an explicit period= scans every
+         * interval instead of once. An explicit period=, including 0, wins.
+         */
+        if (env->interval && !tp->period_set && bpf_event_source_is_iter(tp->bpf_src))
+            tp->period = (u64)env->interval * NSEC_PER_MSEC;
     }
 
     /* --order needs PERF_SAMPLE_TIME to sort the events of all cpus. */
