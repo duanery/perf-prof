@@ -275,6 +275,94 @@ def test_filter_fields(runtime, memleak_check):
 def test_filter_comm(runtime, memleak_check):
     run_ok(['trace', '-e', 'bpf:sched_rundelay/comm[0]==\'p\'/', '-m', '64'], runtime, memleak_check)
 
+def run_kernel_filter(expr, runtime, memleak_check):
+    """Run a bpf:sched_rundelay filter and assert it stayed in the kernel."""
+    prof = PerfProf(['trace', '-e', f'bpf:sched_rundelay/{expr}/', '-m', '64'])
+    comms = []
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std == PerfProf.STDOUT:
+            assert 'in userspace' not in line, f"unexpected userspace fallback: {line}"
+            m = re.search(r' comm=(\S+)$', line)
+            if m:
+                comms.append(m.group(1))
+    return comms
+
+def test_filter_comm_eq(runtime, memleak_check):
+    # Aligned 8+2 byte comparison (len 9, + NUL = 10 bytes at offset 32).
+    comms = run_kernel_filter('comm == "perf-prof"', runtime, memleak_check)
+    assert all(c == 'perf-prof' for c in comms)
+
+def test_filter_comm_ne(runtime, memleak_check):
+    comms = run_kernel_filter('comm != "perf-prof"', runtime, memleak_check)
+    assert all(c != 'perf-prof' for c in comms)
+
+def test_filter_comm_eq_reversed(runtime, memleak_check):
+    comms = run_kernel_filter('"perf-prof" == comm', runtime, memleak_check)
+    assert all(c == 'perf-prof' for c in comms)
+
+def test_filter_comm_eq_unaligned(runtime, memleak_check):
+    # Unaligned offset (32 + 1 = 33) steps through 1/2/4/2 aligned loads.
+    comms = run_kernel_filter('comm + 1 == "erf-prof"', runtime, memleak_check)
+    assert all(c == 'perf-prof' for c in comms)
+
+def test_filter_comm_eq_edge_lengths(runtime, memleak_check):
+    # Empty (1B), 4-byte (u32), 8-byte (u64), and max 15-char (u64+u64) literals.
+    run_kernel_filter('comm == "" || comm == "abc" || comm == "systemd" || comm == "123456789012345"',
+                      runtime, memleak_check)
+
+def test_filter_comm_eq_ternary(runtime, memleak_check):
+    # Merged pointer has unknown alignment and falls back to byte loads in BPF.
+    comms = run_kernel_filter('(pid > 0 ? comm : comm) == "perf-prof"', runtime, memleak_check)
+    assert all(c == 'perf-prof' for c in comms)
+
+def test_filter_comm_too_long_userspace():
+    # Literal length == field size (16) cannot match a NUL-terminated comm[16]
+    # without reading past the field, so the BPF backend refuses it and falls
+    # back to userspace.
+    expect_error(['trace', '-e', 'bpf:sched_rundelay/comm=="1234567890123456"/', '-N', '1'],
+                 'in userspace', stderr=False)
+
+def test_filter_comm_two_fields_userspace():
+    # Comparing two runtime strings falls back to userspace, like ftrace filter.
+    expect_error(['trace', '-e', 'bpf:sched_rundelay/comm==comm/', '-N', '1'],
+                 'in userspace', stderr=False)
+    expect_error(['trace', '-e', 'bpf:sched_rundelay/comm!=comm/', '-N', '1'],
+                 'in userspace', stderr=False)
+
+def test_filter_comm_match_star(runtime, memleak_check):
+    # Trailing '*' prefix match: single aligned u32 load for "perf*".
+    comms = run_kernel_filter('comm ~ "perf*"', runtime, memleak_check)
+    assert all(c.startswith('perf') for c in comms)
+
+def test_filter_comm_match_qmark(runtime, memleak_check):
+    # '?' matches one non-NUL byte and checks trailing NUL.
+    comms = run_kernel_filter('comm ~ "perf-pro?"', runtime, memleak_check)
+    assert all(len(c) == 9 and c.startswith('perf-pro') for c in comms)
+    comms = run_kernel_filter('comm ~ "p?rf-prof"', runtime, memleak_check)
+    assert all(len(c) == 9 and c[0] == 'p' and c[2:] == 'rf-prof' for c in comms)
+
+def test_filter_comm_match_qmark_star(runtime, memleak_check):
+    # Combined '?' and trailing '*', plus wildcard-only and empty patterns.
+    comms = run_kernel_filter('comm ~ "perf-pro?*"', runtime, memleak_check)
+    assert all(len(c) >= 9 and c.startswith('perf-pro') for c in comms)
+    run_kernel_filter('comm ~ "*"', runtime, memleak_check)
+    run_kernel_filter('comm ~ "" || comm ~ "1234567890123456*" || comm ~ "12345678901234?"',
+                      runtime, memleak_check)
+
+def test_filter_comm_match_negated(runtime, memleak_check):
+    comms = run_kernel_filter('!(comm ~ "perf*")', runtime, memleak_check)
+    assert all(not c.startswith('perf') for c in comms)
+
+def test_filter_comm_match_userspace():
+    # Non-trailing '*', character classes '[...]', non-literal patterns and
+    # patterns exceeding the field size fall back to userspace.
+    for expr in ['comm~"*prof"', 'comm~"p*f"', 'comm~"perf*?"',
+                 'comm~"perf[0-9]"', 'comm~comm', '"perf"~comm',
+                 'comm~"12345678901234567*"', 'comm~"123456789012345?"']:
+        expect_error(['trace', '-e', f'bpf:sched_rundelay/{expr}/', '-N', '1'],
+                     'in userspace', stderr=False)
+
 def test_filter_userspace():
     # Signed division needs a 6.6+ kernel; below that the event is restarted
     # without the BPF filter and the same expression runs in userspace.

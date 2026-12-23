@@ -192,8 +192,10 @@ def test_filter_reject_ksymbol():
     bpf_filter_reject('ksymbol(exit_latency)', 'ksymbol()')
 def test_filter_reject_comm_get():
     bpf_filter_reject('comm_get(pid) == "x"', 'comm_get()')
+def test_filter_reject_printf():
+    bpf_filter_reject('printf("%d", pid)', 'printf()')
 def test_filter_reject_string_literal():
-    bpf_filter_reject('printf("%d", pid)', 'string literals')
+    bpf_filter_reject('"hello"', 'string literals')
 def test_filter_reject_undefined_field():
     # The expression front end reports syntax errors on stdout, along with the
     # list of fields that are available.
