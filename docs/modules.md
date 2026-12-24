@@ -423,7 +423,7 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
 - **能力**：全局的 pid → comm 表，跟踪进程创建、改名、释放；释放时通知注册者。
 - **注意事项**：
   - `global_comm_ref()` / `unref()` 配对；第一次 ref 打开一个 comm 设备并扫描所有任务（`comm_enabled()`），开销大。`tep__ref()` 隐式 ref 一次。
-  - 初始扫描优先用 BPF：`comm_bpf_scan()` 加载 `iter/task` 程序（`src/bpf-skel/task_comm.bpf.c`），通过迭代器 fd 读出每个任务的 tid 与 comm；需要内核 v5.8+ 与 BTF。attach 出的 link pin 在 `/sys/fs/bpf/perf-prof/task_comm`，之后的命令直接打开 pin 读迭代器，不再加载 BPF 程序（pin 失效时重建）。BPF 不可用（未编 `CONFIG_LIBBPF`、内核过旧、加载/attach 失败）时回退到读 `/proc`。
+  - 初始扫描优先用 BPF：`comm_bpf_scan()` 加载 `iter/task` 程序（`src/bpf-skel/task_comm.bpf.c`），通过迭代器 fd 读出每个任务的 tid 与 comm；需要内核 v5.8+ 与 BTF。attach 出的 link pin 在 `/sys/fs/bpf/perf-prof/task_comm`，之后的命令直接打开 pin 读迭代器，不再加载 BPF 程序（pin 失效时重建）。BPF 不可用（未编 `CONFIG_LIBBPF`、内核过旧、加载/attach 失败）时回退到读 `/proc`。v5.8 以下即使 BPF 扫描成功也要继续遍历 `/proc`（低版本 backport 的 `iter/task` 可能漏任务），扫描时已有 tid 的条目跳过 `get_comm()`。
   - `global_comm_get()` 返回内部节点的指针，**不能保存**（进程退出后被回收）；要长期保存就复制，或用 `unique_string()`。
   - 查不到 pid 时会同步 flush comm 设备：在 sample 回调里调用有重入与延迟开销。
   - exec 不更新 comm，需要时 `global_comm_flush(pid)` 标记为过期。

@@ -239,6 +239,15 @@ static int comm_scan_cb(int tid, const char *comm, void *arg)
     return 0;
 }
 
+static bool comm_exists(struct prof_dev *dev, int tid)
+{
+    struct comm_ctx *ctx = dev->private;
+    struct pid_comm_node find;
+
+    find.pid = tid;
+    return rblist__find(&ctx->pid_comm, &find) != NULL;
+}
+
 static void comm_enabled(struct prof_dev *dev)
 {
     DIR *proc;
@@ -252,8 +261,18 @@ static void comm_enabled(struct prof_dev *dev)
     comm_update(dev, 1, false, 0, buff);
 
 #ifdef CONFIG_LIBBPF
-    if (comm_bpf_scan(comm_scan_cb, dev) == 0)
-        return;
+    if (comm_bpf_scan(comm_scan_cb, dev) == 0) {
+        /*
+         * Kernel constraint: the iter/task iterator, since eaaacd23910f
+         * ("bpf: Add task and task/file iterator targets"), in v5.8. Kernels
+         * below v5.8 may backport it, but their scan can miss tasks and leave
+         * the pid -> comm map incomplete, so only v5.8+ trusts it alone.
+         * Below v5.8 keep scanning /proc; tids the BPF scan already filled
+         * skip get_comm().
+         */
+        if (kernel_release() >= KERNEL_VERSION(5, 8, 0))
+            return;
+    }
 #endif
 
     proc = opendir("/proc");
@@ -274,7 +293,11 @@ static void comm_enabled(struct prof_dev *dev)
 
         for (i = 0; i < items; i++) {
             int tid = atoi(namelist[i]->d_name);
-            char *comm = get_comm(tid, buff);
+            char *comm;
+
+            if (comm_exists(dev, tid))
+                continue;
+            comm = get_comm(tid, buff);
             if (comm)
                 comm_update(dev, 1, false, tid, comm);
         }

@@ -84,7 +84,9 @@ static int comm_bpf_read_pinned(int (*cb)(int tid, const char *comm, void *arg),
  * BPF_ITER_CREATE (ac51d99bf81c, in v5.8). The program also uses CO-RE
  * (kernel BTF). On an older kernel or
  * without BTF the load or attach fails and comm_bpf_scan() returns -1, and
- * comm falls back to reading /proc.
+ * comm falls back to reading /proc. Kernels below v5.8 may backport the
+ * iterator with a bug that misses tasks; comm_enabled() still walks /proc
+ * there and only fills tids this scan did not return.
  *
  * The attached link is pinned to COMM_BPF_PIN_PATH; later calls read the
  * pinned link directly and never load the program again.
