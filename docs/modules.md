@@ -257,7 +257,7 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
   - 写一个新源：`.bpf.c` 里写 `BPF_EVENT_DESC("...")`、名为 `perf_events` 的 `PERF_EVENT_ARRAY` map、`DEFINE_EXPR_FILTER(struct 事件)`，
     用 `perf_output()` 输出整个结构体；`src/bpf-skel/Build` 加 `xxx.event.o`。skeleton 由模板生成，缺 `bpf_event_desc` 或 `perf_events` 编译失败。
     需要源自己的配置（跟踪进程、写 rodata）加 `ops->prepare`；结构体里有通用打印表达不了的内容（采样栈等）加 `ops->print`，`BPF_EVENT_OPS(xxx, &ops)` 注册。
-    `bpf-trace` 单事件打印走 `ops->print_row`（参数带实例行号 `row`，0 起，iter 源每轮开始重置）；源可在其中自行输出表头、对齐列和额外列，未实现时回退 `ops->print` 或 BTF 通用打印。
+    `bpf-print` 单事件打印走 `ops->print_row`（参数带实例行号 `row`，0 起，iter 源每轮开始重置）；源可在其中自行输出表头、对齐列和额外列，未实现时回退 `ops->print` 或 BTF 通用打印。
     范例：`bpf_sched_rundelay.c`（单进程）。`bpf_kvm_exit` 分析器不是事件源：它自己 open 同一份
     skeleton（`kvm_exit.skel.h`），只共用 `bpf_event_scope` / `tp_bpf_scope()`，`kvm_exit_prepare()` 也只给它自己用。
     写 iterator 源时在 include 前 `#define BPF_EVENT_ITER`（`bpf_event.bpf.h` 设输出 flags 0、`perf_events` 1 项，`bpf_event_output()` 过滤通过且输出成功后再写 1 字节 seq 令牌），
@@ -306,7 +306,7 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
   - 不支持：`push=` / `pull=`、`prof_dev_replace_filter()`。
   - **python / sql 按字段访问**：字段一律经 `tep__event_fields(tp->id)` 取（BTF），不要用 `tep_find_event()`——BPF 事件不在 tep 里。
     raw 没有 trace_entry，读 `common_*` 会读到结构体的前 8 字节；要区分 `char[]`（文本）与 `u8[]`（字节）看 `is_string`（第 4 节）。
-  - `tp_print_event()` 对 BPF 事件走源的 `ops->print`，没有则按 BTF 通用打印（标量、枚举名、char 数组为字符串）；它的 `tid` 参数是样本的 tid。`bpf-trace` 单事件走 `bpf_event_print_row()`，优先 `ops->print_row(data, size, row)`，否则同样回退 `ops->print` / BTF 通用打印；多事件带事件名前缀，走 `bpf_event_source_print()`。
+  - `tp_print_event()` 对 BPF 事件走源的 `ops->print`，没有则按 BTF 通用打印（标量、枚举名、char 数组为字符串）；它的 `tid` 参数是样本的 tid。`bpf-print` 单事件走 `bpf_event_print_row()`，优先 `ops->print_row(data, size, row)`，否则同样回退 `ops->print` / BTF 通用打印；多事件带事件名前缀，走 `bpf_event_source_print()`。
   - 事件 id 是 tep 之外的伪 id（从 `BPF_EVENT_BASE` 起），用 `tp_is_bpf()` 判断，不要拿去查 tep。
 - **内核功能**：eBPF（4.1）、perf_event。
 

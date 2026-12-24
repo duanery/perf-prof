@@ -202,7 +202,7 @@ perf-prof provides 30+ specialized profilers organized by category:
 
 ### Utilities
 - **trace** - Event tracking
-- **bpf-trace** - Lightweight BPF event tracing (no stacks)
+- **bpf-print** - Lightweight BPF event tracing (no stacks)
 - **list** - List tracepoint events
 - **expr** - Expression-based test tool
 - **usdt** - User Statically Defined Tracing
@@ -331,7 +331,7 @@ unit=str                 # The unit of num, in the titles: sum(us) (agg)
 - [kvm-exit](docs/profilers/kvm-exit.md) - KVM exit analysis
 - [blktrace](docs/profilers/blktrace.md) - Block device I/O tracking
 - [trace](docs/profilers/trace.md) - Event tracing
-- [bpf-trace](docs/profilers/bpf-trace.md) - Lightweight BPF event tracing
+- [bpf-print](docs/profilers/bpf-print.md) - Lightweight BPF event tracing
 - [python](docs/profilers/python.md) - Python script event processing
 
 ### Advanced Topics

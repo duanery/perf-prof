@@ -208,7 +208,7 @@ perf-prof 提供 30+ 专用分析器，按类别组织：
 
 ### 工具类
 - **trace** - 事件跟踪
-- **bpf-trace** - BPF 事件轻量跟踪打印（无栈）
+- **bpf-print** - BPF 事件轻量跟踪打印（无栈）
 - **list** - 列出 tracepoint 事件
 - **expr** - 表达式测试工具
 - **usdt** - 用户静态定义跟踪
@@ -334,7 +334,7 @@ unit=str                 # num 的单位，写进表头：sum(us)（agg）
 - [kvm-exit](docs/profilers/kvm-exit.md) - KVM 退出分析
 - [blktrace](docs/profilers/blktrace.md) - 块设备 I/O 跟踪
 - [trace](docs/profilers/trace.md) - 事件跟踪
-- [bpf-trace](docs/profilers/bpf-trace.md) - BPF 事件轻量打印
+- [bpf-print](docs/profilers/bpf-print.md) - BPF 事件轻量打印
 - [python](docs/profilers/python.md) - Python 脚本事件处理
 
 ### 高级主题

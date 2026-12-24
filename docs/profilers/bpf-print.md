@@ -1,4 +1,4 @@
-# bpf-trace - BPF 事件轻量打印
+# bpf-print - BPF 事件轻量打印
 
 专门用来打印 BPF 事件源（`bpf:xxx`）的轻量分析器：只采样 `PERF_SAMPLE_RAW | PERF_SAMPLE_ID`（加
 `--order` 时再采 `PERF_SAMPLE_TIME`），不支持调用栈，用 `bpf_event_source_print()` /
@@ -18,7 +18,7 @@
 
 ## 基础用法
 ```bash
-perf-prof bpf-trace [OPTION...] -e bpf:EVENT[,bpf:EVENT...]
+perf-prof bpf-print [OPTION...] -e bpf:EVENT[,bpf:EVENT...]
 ```
 
 OPTION:
@@ -32,7 +32,7 @@ OPTION:
 
 PROFILER OPTION:
 - `-e, --event <EVENT,...>` - BPF 事件选择器，`bpf:name[/EXPR/ATTR/.../]`；
-  `EXPR` 是内核态过滤表达式，`help` 可查看字段（例如 `perf-prof bpf-trace -e bpf:sched_rundelay help`）。
+  `EXPR` 是内核态过滤表达式，`help` 可查看字段（例如 `perf-prof bpf-print -e bpf:sched_rundelay help`）。
   支持 `list bpf` 列出的内置与模块事件源、通配符与多个事件。
 
 ### 输出格式
@@ -46,19 +46,19 @@ PROFILER OPTION:
 ### 示例
 ```bash
 # 打印一个 BPF 事件
-perf-prof bpf-trace -e bpf:sched_rundelay -C 0
+perf-prof bpf-print -e bpf:sched_rundelay -C 0
 
 # 内核态过滤
-perf-prof bpf-trace -e 'bpf:sched_rundelay/rundelay>1000000/' -C 0
+perf-prof bpf-print -e 'bpf:sched_rundelay/rundelay>1000000/' -C 0
 
 # 多个事件，输出带事件名前缀
-perf-prof bpf-trace -e bpf:sched_rundelay,bpf:iter_demo
+perf-prof bpf-print -e bpf:sched_rundelay,bpf:iter_demo
 
 # 多 CPU 按时间排序
-perf-prof bpf-trace -e bpf:sched_rundelay --order -C 0-1
+perf-prof bpf-print -e bpf:sched_rundelay --order -C 0-1
 
 # 查看事件字段
-perf-prof bpf-trace -e bpf:sched_rundelay help
+perf-prof bpf-print -e bpf:sched_rundelay help
 ```
 
 ## 核心原理

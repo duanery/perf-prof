@@ -154,7 +154,7 @@ BPF 事件源必须遵守下面几条，不遵守的在编译期或 `help` 时�
 - `scope->tgids` 已去重。一个进程能放进 rodata；多个进程要用 map，自己实现，不支持时返回 `-EOPNOTSUPP`。
 - `-C` 给出的 cpu 在 `scope->cpus[0 .. nr_cpus)`，是去重的 int 数组，模块不需要 libperf。源只想在这些 cpu 上干活时自己记下来，例如 `tests/bpf-event/ext_switch.c` 把它们写进 `.bss` 的 `work_cpus[]`，BPF 程序按 `bpf_get_smp_processor_id()` 查表跳过其他 cpu。
 - 若需要自定义打印（例如 `tests/bpf-event/ext_switch.c`，`perf-prof-devel` 也会装到文档目录作范例），实现 `print` 并挂到 `ops` 上即可（事件头部的时间戳、进程、CPU 已由调用方打好，`print` 只打字段并以 `\n` 结尾）。
-  如果源想在 `bpf-trace` 简单格式下自己输出表头、对齐列或额外列，再实现 `print_row(data, size, row)`：它只在 `bpf-trace` 跟踪单个事件时调用，不打印行首前缀，`row` 是该实例的行号（0 起，iter 源每轮开始重置），源可在 `row == 0` 时输出表头。`print` 仍用于 `trace` 等标准格式和 `bpf-trace` 多事件的行内打印：
+  如果源想在 `bpf-print` 简单格式下自己输出表头、对齐列或额外列，再实现 `print_row(data, size, row)`：它只在 `bpf-print` 跟踪单个事件时调用，不打印行首前缀，`row` 是该实例的行号（0 起，iter 源每轮开始重置），源可在 `row == 0` 时输出表头。`print` 仍用于 `trace` 等标准格式和 `bpf-print` 多事件的行内打印：
 
 ```c
 // wakeup.c

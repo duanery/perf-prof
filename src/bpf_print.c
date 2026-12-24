@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * bpf-trace: the lightweight profiler for BPF events (bpf:xxx).
+ * bpf-print: the lightweight profiler for BPF events (bpf:xxx).
  *
  * Samples PERF_SAMPLE_RAW and PERF_SAMPLE_ID -- no TID, CPU, PERIOD or
  * callchain -- and prints each event with bpf_event_source_print(). With
@@ -19,13 +19,13 @@
 #include <tep.h>
 #include <bpf_event.h>
 
-struct bpf_trace_ctx {
+struct bpf_print_ctx {
     struct tp_list *tp_list;
     bool has_time;  // PERF_SAMPLE_TIME was added for --order
 };
 
 /* The raw data of a sample of [PERF_SAMPLE_TIME |] PERF_SAMPLE_ID | PERF_SAMPLE_RAW. */
-static void bpf_trace_raw(union perf_event *event, bool has_time, void **data, int *size)
+static void bpf_print_raw(union perf_event *event, bool has_time, void **data, int *size)
 {
     void *p = event->sample.array;
 
@@ -38,7 +38,7 @@ static void bpf_trace_raw(union perf_event *event, bool has_time, void **data, i
 
 static void monitor_ctx_exit(struct prof_dev *dev)
 {
-    struct bpf_trace_ctx *ctx = dev->private;
+    struct bpf_print_ctx *ctx = dev->private;
 
     if (!ctx)
         return;
@@ -47,7 +47,7 @@ static void monitor_ctx_exit(struct prof_dev *dev)
     dev->private = NULL;
 }
 
-static int bpf_trace_init(struct prof_dev *dev)
+static int bpf_print_init(struct prof_dev *dev)
 {
     struct perf_evlist *evlist = dev->evlist;
     struct env *env = dev->env;
@@ -62,7 +62,7 @@ static int bpf_trace_init(struct prof_dev *dev)
         .disabled      = 1,
         .wakeup_events = 1,
     };
-    struct bpf_trace_ctx *ctx;
+    struct bpf_print_ctx *ctx;
     struct tp *tp;
     int i;
 
@@ -80,7 +80,7 @@ static int bpf_trace_init(struct prof_dev *dev)
 
     for_each_real_tp(ctx->tp_list, tp, i) {
         if (!tp_is_bpf(tp)) {
-            fprintf(stderr, "%s:%s: bpf-trace only traces bpf: events\n", tp->sys, tp->name);
+            fprintf(stderr, "%s:%s: bpf-print only traces bpf: events\n", tp->sys, tp->name);
             goto failed;
         }
         if (tp->stack) {
@@ -115,30 +115,30 @@ failed:
     return -1;
 }
 
-static int bpf_trace_filter(struct prof_dev *dev)
+static int bpf_print_filter(struct prof_dev *dev)
 {
-    struct bpf_trace_ctx *ctx = dev->private;
+    struct bpf_print_ctx *ctx = dev->private;
     return tp_list_apply_filter(dev, ctx->tp_list);
 }
 
-static void bpf_trace_exit(struct prof_dev *dev)
+static void bpf_print_exit(struct prof_dev *dev)
 {
     monitor_ctx_exit(dev);
 }
 
-static long bpf_trace_ftrace_filter(struct prof_dev *dev, union perf_event *event, int cpu, int tid)
+static long bpf_print_ftrace_filter(struct prof_dev *dev, union perf_event *event, int cpu, int tid)
 {
-    struct bpf_trace_ctx *ctx = dev->private;
+    struct bpf_print_ctx *ctx = dev->private;
     void *data;
     int size;
 
-    bpf_trace_raw(event, ctx->has_time, &data, &size);
+    bpf_print_raw(event, ctx->has_time, &data, &size);
     return tp_list_ftrace_filter(dev, ctx->tp_list, event, GLOBAL(cpu, tid, data, size));
 }
 
-static void bpf_trace_sample(struct prof_dev *dev, union perf_event *event, int cpu, int tid)
+static void bpf_print_sample(struct prof_dev *dev, union perf_event *event, int cpu, int tid)
 {
-    struct bpf_trace_ctx *ctx = dev->private;
+    struct bpf_print_ctx *ctx = dev->private;
     struct perf_evsel *evsel = perf_event_evsel(dev, event);
     struct tp *tp = tp_from_evsel(evsel, ctx->tp_list);
     void *data;
@@ -146,7 +146,7 @@ static void bpf_trace_sample(struct prof_dev *dev, union perf_event *event, int 
 
     if (!tp)
         return;
-    bpf_trace_raw(event, ctx->has_time, &data, &size);
+    bpf_print_raw(event, ctx->has_time, &data, &size);
     if (ctx->tp_list->nr_real_tp > 1) {
         printf("%s: ", tp->name);
         bpf_event_source_print(tp->bpf_src, data, size);
@@ -157,11 +157,11 @@ static void bpf_trace_sample(struct prof_dev *dev, union perf_event *event, int 
     }
 }
 
-static void bpf_trace_help(struct help_ctx *hctx)
+static void bpf_print_help(struct help_ctx *hctx)
 {
     int i, j;
 
-    printf(PROGRAME " bpf-trace ");
+    printf(PROGRAME " bpf-print ");
     printf("-e \"");
     for (i = 0; i < hctx->nr_list; i++) {
         struct tp *tp;
@@ -177,7 +177,7 @@ static void bpf_trace_help(struct help_ctx *hctx)
     printf("\n");
 }
 
-static const char *bpf_trace_desc[] = PROFILER_DESC("bpf-trace",
+static const char *bpf_print_desc[] = PROFILER_DESC("bpf-print",
     "[OPTION...] -e bpf:EVENT[,bpf:EVENT...]",
     "Print BPF events with PERF_SAMPLE_RAW sampled, no stacks.",
     "",
@@ -195,26 +195,26 @@ static const char *bpf_trace_desc[] = PROFILER_DESC("bpf-trace",
     "    the inline fields, e.g. 'sched_rundelay: rundelay=... comm=...'.",
     "",
     "EXAMPLES",
-    "    "PROGRAME" bpf-trace -e bpf:iter_demo",
-    "    "PROGRAME" bpf-trace -e bpf:sched_rundelay -C 0",
-    "    "PROGRAME" bpf-trace -e bpf:sched_rundelay,bpf:iter_demo",
-    "    "PROGRAME" bpf-trace -e bpf:sched_rundelay --order -C 0-1",
-    "    "PROGRAME" bpf-trace -e 'bpf:sched_rundelay/rundelay>1000000/'");
-static const char *bpf_trace_argv[] = PROFILER_ARGV("bpf-trace",
+    "    "PROGRAME" bpf-print -e bpf:iter_demo",
+    "    "PROGRAME" bpf-print -e bpf:sched_rundelay -C 0",
+    "    "PROGRAME" bpf-print -e bpf:sched_rundelay,bpf:iter_demo",
+    "    "PROGRAME" bpf-print -e bpf:sched_rundelay --order -C 0-1",
+    "    "PROGRAME" bpf-print -e 'bpf:sched_rundelay/rundelay>1000000/'");
+static const char *bpf_print_argv[] = PROFILER_ARGV("bpf-print",
     "OPTION:",
     "cpus", "pids", "tids", "interval", "output", "order", "mmap-pages", "exit-N",
     "version", "verbose", "quiet", "help",
     PROFILER_ARGV_PROFILER, "event");
-static profiler bpf_trace = {
-    .name = "bpf-trace",
-    .desc = bpf_trace_desc,
-    .argv = bpf_trace_argv,
+static profiler bpf_print = {
+    .name = "bpf-print",
+    .desc = bpf_print_desc,
+    .argv = bpf_print_argv,
     .pages = 4,
-    .help = bpf_trace_help,
-    .init = bpf_trace_init,
-    .filter = bpf_trace_filter,
-    .deinit = bpf_trace_exit,
-    .ftrace_filter = bpf_trace_ftrace_filter,
-    .sample = bpf_trace_sample,
+    .help = bpf_print_help,
+    .init = bpf_print_init,
+    .filter = bpf_print_filter,
+    .deinit = bpf_print_exit,
+    .ftrace_filter = bpf_print_ftrace_filter,
+    .sample = bpf_print_sample,
 };
-PROFILER_REGISTER(bpf_trace);
+PROFILER_REGISTER(bpf_print);

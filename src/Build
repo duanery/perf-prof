@@ -51,4 +51,4 @@ perf-prof-$(CONFIG_LIBBPF) += bpf_expr_filter.o
 perf-prof-$(CONFIG_LIBBPF) += bpf_event.o
 perf-prof-$(CONFIG_LIBBPF) += comm_bpf.o
 perf-prof-$(CONFIG_LIBBPF) += bpf_sched_rundelay.o
-perf-prof-$(CONFIG_LIBBPF) += bpf_trace.o
+perf-prof-$(CONFIG_LIBBPF) += bpf_print.o

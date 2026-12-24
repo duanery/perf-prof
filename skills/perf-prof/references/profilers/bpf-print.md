@@ -1,4 +1,4 @@
-# bpf-trace - BPF 事件轻量打印
+# bpf-print - BPF 事件轻量打印
 
 采样 `PERF_SAMPLE_RAW | PERF_SAMPLE_ID`（`--order` 时加 `PERF_SAMPLE_TIME`）、不支持堆栈的轻量分析器，通过 `bpf_event_source_print()` / `bpf_event_print_row()` 打印 BPF 事件源（`bpf:xxx`）的事件。
 
@@ -14,16 +14,16 @@
 
 ## 基础用法
 ```bash
-perf-prof bpf-trace -e bpf:EVENT[,bpf:EVENT...] [OPTION...]
+perf-prof bpf-print -e bpf:EVENT[,bpf:EVENT...] [OPTION...]
 ```
 
 ### 示例
 ```bash
-perf-prof bpf-trace -e bpf:sched_rundelay -C 0
-perf-prof bpf-trace -e 'bpf:sched_rundelay/rundelay>1000000/' -C 0
-perf-prof bpf-trace -e bpf:sched_rundelay,bpf:iter_demo
-perf-prof bpf-trace -e bpf:sched_rundelay --order -C 0-1
-perf-prof bpf-trace -e bpf:sched_rundelay help
+perf-prof bpf-print -e bpf:sched_rundelay -C 0
+perf-prof bpf-print -e 'bpf:sched_rundelay/rundelay>1000000/' -C 0
+perf-prof bpf-print -e bpf:sched_rundelay,bpf:iter_demo
+perf-prof bpf-print -e bpf:sched_rundelay --order -C 0-1
+perf-prof bpf-print -e bpf:sched_rundelay help
 ```
 
 ### 输出格式

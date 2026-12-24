@@ -8,7 +8,7 @@ import pytest
 from PerfProf import PerfProf
 from conftest import result_check
 
-# bpf-trace prints BPF event sources, which are read from BTF.
+# bpf-print prints BPF event sources, which are read from BTF.
 pytestmark = pytest.mark.skipif(not PerfProf.btf_exists(), reason="no /sys/kernel/btf/vmlinux")
 
 
@@ -47,18 +47,18 @@ def expect_error(args, expected, stderr=True):
 
 def test_help():
     found = []
-    for std, line in PerfProf(['bpf-trace', '-h']).run(3, False):
+    for std, line in PerfProf(['bpf-print', '-h']).run(3, False):
         if std == PerfProf.STDERR:
             found.append(line)
     out = ''.join(found)
-    assert 'bpf-trace' in out
+    assert 'bpf-print' in out
     assert 'EXAMPLES' in out
     assert 'bpf:sched_rundelay' in out
 
 
 def test_event_help():
     found = []
-    for std, line in PerfProf(['bpf-trace', '-e', 'bpf:sched_rundelay', 'help']).run(3, False):
+    for std, line in PerfProf(['bpf-print', '-e', 'bpf:sched_rundelay', 'help']).run(3, False):
         if std == PerfProf.STDOUT:
             found.append(line)
     out = ''.join(found)
@@ -69,7 +69,7 @@ def test_event_help():
 def test_single_event(runtime, memleak_check):
     # One event prints its fields only, without the event name. Fields are
     # separated by single spaces, without leading or trailing spaces.
-    lines = run_lines(['bpf-trace', '-e', 'bpf:sched_rundelay', '-C', '0', '-N', '10',
+    lines = run_lines(['bpf-print', '-e', 'bpf:sched_rundelay', '-C', '0', '-N', '10',
                        '-m', '64'], runtime, memleak_check)
     for line in lines:
         assert 'sched_rundelay' not in line
@@ -80,7 +80,7 @@ def test_single_event(runtime, memleak_check):
 
 def test_multiple_events(runtime, memleak_check):
     # More than one event prints the event name (without the bpf: prefix).
-    lines = run_lines(['bpf-trace', '-e', 'bpf:sched_rundelay,bpf:sched_rundelay', '-C', '0',
+    lines = run_lines(['bpf-print', '-e', 'bpf:sched_rundelay,bpf:sched_rundelay', '-C', '0',
                        '-N', '10', '-m', '64'], runtime, memleak_check)
     for line in lines:
         fields = line.split(None, 1)
@@ -94,27 +94,27 @@ def test_multiple_events(runtime, memleak_check):
 
 def test_order(runtime, memleak_check):
     # --order samples PERF_SAMPLE_TIME to sort the events of all cpus.
-    run_ok(['bpf-trace', '-e', 'bpf:sched_rundelay', '-C', '0-1', '--order', '-N', '10',
+    run_ok(['bpf-print', '-e', 'bpf:sched_rundelay', '-C', '0-1', '--order', '-N', '10',
             '-m', '64'], runtime, memleak_check)
 
 
 def test_filter(runtime, memleak_check):
-    run_ok(['bpf-trace', '-e', 'bpf:sched_rundelay/rundelay>10000/', '-C', '0', '-N', '10',
+    run_ok(['bpf-print', '-e', 'bpf:sched_rundelay/rundelay>10000/', '-C', '0', '-N', '10',
             '-m', '64'], runtime, memleak_check)
 
 
 def test_reject_non_bpf():
-    expect_error(['bpf-trace', '-e', 'sched:sched_switch', '-N', '1'],
-                 'bpf-trace only traces bpf: events')
+    expect_error(['bpf-print', '-e', 'sched:sched_switch', '-N', '1'],
+                 'bpf-print only traces bpf: events')
 
 
 def test_reject_stack():
-    expect_error(['bpf-trace', '-e', 'bpf:sched_rundelay//stack/', '-N', '1'],
+    expect_error(['bpf-print', '-e', 'bpf:sched_rundelay//stack/', '-N', '1'],
                  'the stack attribute is not supported')
 
 
 def test_not_found():
-    expect_error(['bpf-trace', '-e', 'bpf:nosuch', '-N', '1'], 'bpf:nosuch not found')
+    expect_error(['bpf-print', '-e', 'bpf:nosuch', '-N', '1'], 'bpf:nosuch not found')
 
 
 ITER_PAT = re.compile(r'^\s*tgid=(\d+) pid=(\d+) prio=(-?\d+) policy=(\d+) comm=(.*?)\s*$')
@@ -126,7 +126,7 @@ ITER_ROW_PAT = re.compile(r'^(\d+)\s+(\d+)\s+(-?\d+)\s+(\d+)\s+(\S.*?)\s*$')
 def test_iter_single_event(runtime, memleak_check):
     # The iterator source runs once and exits by itself; its print_row()
     # prints a header once and aligns the fields in columns.
-    lines = run_lines(['bpf-trace', '-e', 'bpf:iter_demo', '-m', '64'], runtime, memleak_check)
+    lines = run_lines(['bpf-print', '-e', 'bpf:iter_demo', '-m', '64'], runtime, memleak_check)
     assert sum(1 for line in lines if ITER_HEADER_PAT.match(line)) == 1
     events = [m for m in (ITER_ROW_PAT.match(line) for line in lines) if m]
     assert events
@@ -136,7 +136,7 @@ def test_iter_single_event(runtime, memleak_check):
 @pytest.mark.skipif(kernel_release() < (5, 8), reason="iter/task needs Linux 5.8+")
 def test_iter_two_events(runtime, memleak_check):
     # Two events keep the inline format with the event name, without the bpf: prefix.
-    lines = run_lines(['bpf-trace', '-e', 'bpf:iter_demo,bpf:iter_demo', '-m', '64'],
+    lines = run_lines(['bpf-print', '-e', 'bpf:iter_demo,bpf:iter_demo', '-m', '64'],
                       runtime, memleak_check)
     hits = [line for line in lines if line.startswith('iter_demo:')]
     assert hits
@@ -149,7 +149,7 @@ def test_iter_two_events(runtime, memleak_check):
 @pytest.mark.skipif(kernel_release() < (5, 8), reason="iter/task needs Linux 5.8+")
 def test_iter_interval_default_period(runtime, memleak_check):
     # With -i and no period= attribute, an iterator source scans every interval.
-    lines = run_lines(['bpf-trace', '-e', f'bpf:iter_demo/pid=={os.getpid()}/',
+    lines = run_lines(['bpf-print', '-e', f'bpf:iter_demo/pid=={os.getpid()}/',
                        '-i', '100', '-N', '2', '-m', '64'], runtime, memleak_check)
     hits = [m for m in (ITER_ROW_PAT.match(line) for line in lines) if m]
     assert len(hits) >= 2
@@ -158,7 +158,7 @@ def test_iter_interval_default_period(runtime, memleak_check):
 @pytest.mark.skipif(kernel_release() < (5, 8), reason="iter/task needs Linux 5.8+")
 def test_iter_period_attr_overrides_interval(runtime, memleak_check):
     # An explicit period=0 stays one-shot even when -i is given.
-    lines = run_lines(['bpf-trace', '-e',
+    lines = run_lines(['bpf-print', '-e',
                        f'bpf:iter_demo/pid=={os.getpid()}//period=0/',
                        '-i', '100', '-N', '2', '-m', '64'], runtime, memleak_check)
     hits = [m for m in (ITER_ROW_PAT.match(line) for line in lines) if m]
