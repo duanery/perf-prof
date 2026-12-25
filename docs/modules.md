@@ -248,7 +248,7 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
 ### 2.8 bpf_event：BPF 事件源（`-e bpf:xxx`）
 
 - **源码**：`src/bpf_event.c`、`src/bpf_event.h`；构建 `build/Makefile.build`（`%.event.o`）、`src/bpf-skel/bpf_event.tmpl.c`、
-  `src/bpf-skel/bpf_event.bpf.h`；事件源：`src/bpf-skel/xxx.bpf.c` + `xxx.h`（事件结构体）+ 可选的 `src/bpf_xxx.c`（用户态 ops）。
+  `src/bpf-skel/bpf_event.bpf.h`；事件源：`src/bpf-skel/xxx.bpf.c` + `xxx.h`（事件结构体）+ 可选的 `xxx.c`（用户态 ops）。
 - **能力**：把内置 BPF 程序产生的事件当作 tracepoint 用：`list` / `help` / 补全 / 通配符都能看到；字段与大小从 BTF 读出，
   `/EXPR/` 是内核态过滤（3.5）；样本经 `PERF_COUNT_SW_BPF_OUTPUT` 进 ring buffer，可与 tracepoint 一起 order、multi-trace、top、agg。
   iterator 源（`SEC("iter/task")`，如 `bpf:iter_demo`）也一样用 `-e`，打开（enable）后读一遍所有任务并自行退出。
@@ -258,7 +258,7 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
     用 `perf_output()` 输出整个结构体；`src/bpf-skel/Build` 加 `xxx.event.o`。skeleton 由模板生成，缺 `bpf_event_desc` 或 `perf_events` 编译失败。
     需要源自己的配置（跟踪进程、写 rodata）加 `ops->prepare`；结构体里有通用打印表达不了的内容（采样栈等）加 `ops->print`，`BPF_EVENT_OPS(xxx, &ops)` 注册。
     `bpf-print` 单事件打印走 `ops->print_row`（参数带实例行号 `row`，0 起，iter 源每轮开始重置）；源可在其中自行输出表头、对齐列和额外列，未实现时回退 `ops->print` 或 BTF 通用打印。
-    范例：`bpf_sched_rundelay.c`（单进程）。`bpf_kvm_exit` 分析器不是事件源：它自己 open 同一份
+    范例：`src/bpf-skel/sched_rundelay.c`（单进程）。`bpf_kvm_exit` 分析器不是事件源：它自己 open 同一份
     skeleton（`kvm_exit.skel.h`），只共用 `bpf_event_scope` / `tp_bpf_scope()`，`kvm_exit_prepare()` 也只给它自己用。
     写 iterator 源时在 include 前 `#define BPF_EVENT_ITER`（`bpf_event.bpf.h` 设输出 flags 0、`perf_events` 1 项，`bpf_event_output()` 过滤通过且输出成功后再写 1 字节 seq 令牌），
     程序用 `SEC("iter/task")`、`ctx->task == NULL` 时返回 0、永远 `return 0`，事件结构体放可写内存（普通 `.bss` struct 即可）；
