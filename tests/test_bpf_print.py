@@ -66,16 +66,21 @@ def test_event_help():
     assert 'struct sched_rundelay_event' in out
 
 
+RUNDELAY_HEADER_PAT = re.compile(
+    r'^tgid\s+pid\s+prio\s+policy\s+rundelay\s+target_cpu\s+comm\s*$')
+RUNDELAY_ROW_PAT = re.compile(
+    r'^(\d+)\s+(\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(\S.*?)\s*$')
+
+
 def test_single_event(runtime, memleak_check):
-    # One event prints its fields only, without the event name. Fields are
-    # separated by single spaces, without leading or trailing spaces.
+    # One event uses print_row(): a header once, then aligned columns,
+    # without the event name.
     lines = run_lines(['bpf-print', '-e', 'bpf:sched_rundelay', '-C', '0', '-N', '10',
                        '-m', '64'], runtime, memleak_check)
-    for line in lines:
-        assert 'sched_rundelay' not in line
-        assert 'tgid=' in line and 'rundelay=' in line
-        assert line == line.strip()
-        assert '  ' not in line
+    assert sum(1 for line in lines if RUNDELAY_HEADER_PAT.match(line)) == 1
+    events = [m for m in (RUNDELAY_ROW_PAT.match(line) for line in lines) if m]
+    assert events
+    assert not any('sched_rundelay' in line for line in lines)
 
 
 def test_multiple_events(runtime, memleak_check):
@@ -90,6 +95,12 @@ def test_multiple_events(runtime, memleak_check):
             # With some print formats the name and the first field may touch.
             assert line.startswith('sched_rundelay:')
         assert 'bpf:sched_rundelay' not in line
+        if len(fields) == 2:
+            assert 'tgid=' in fields[1] and 'rundelay=' in fields[1]
+            assert 'target_cpu=' in fields[1]
+            assert 'reason=WAKEUP' in fields[1] or 'reason=WAKEUP_NEW' in fields[1] or 'reason=PREEMPT' in fields[1]
+            assert 'RUNDELAY_' not in fields[1]
+            assert 'runnable_cpu=' not in fields[1]
 
 
 def test_order(runtime, memleak_check):

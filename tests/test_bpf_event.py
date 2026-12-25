@@ -269,7 +269,7 @@ def test_filter(runtime, memleak_check):
     run_ok(['trace', '-e', 'bpf:sched_rundelay/rundelay>10000/', '-m', '64'], runtime, memleak_check)
 
 def test_filter_fields(runtime, memleak_check):
-    run_ok(['trace', '-e', 'bpf:sched_rundelay/reason==0&&runnable_cpu!=_cpu||prio<100/', '-m', '64'],
+    run_ok(['trace', '-e', 'bpf:sched_rundelay/reason==0&&target_cpu!=_cpu||prio<100/', '-m', '64'],
            runtime, memleak_check)
 
 def test_filter_comm(runtime, memleak_check):
