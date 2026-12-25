@@ -24,7 +24,7 @@ struct sched_rundelay_event {
     uint32_t policy;
     uint64_t rundelay;                  /* ns */
     enum sched_rundelay_reason reason;
-    int32_t runnable_cpu;               /* the cpu it became runnable on; the sample cpu is where it runs */
+    int32_t target_cpu;                 /* the cpu it became runnable on; the sample cpu is where it runs */
     char comm[16];
 };
 

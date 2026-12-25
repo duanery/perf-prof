@@ -30,15 +30,15 @@ static int sched_rundelay_prepare(void *s, const struct bpf_event_scope *scope)
     return 0;
 }
 
-/* The names BTF prints for enum sched_rundelay_reason. */
+/* Display names of enum sched_rundelay_reason, without the RUNDELAY_ prefix. */
 static const char *sched_rundelay_reason_name(enum sched_rundelay_reason reason)
 {
     static char unknown[16];
 
     switch (reason) {
-    case RUNDELAY_WAKEUP: return "RUNDELAY_WAKEUP";
-    case RUNDELAY_WAKEUP_NEW: return "RUNDELAY_WAKEUP_NEW";
-    case RUNDELAY_PREEMPT: return "RUNDELAY_PREEMPT";
+    case RUNDELAY_WAKEUP: return "WAKEUP";
+    case RUNDELAY_WAKEUP_NEW: return "WAKEUP_NEW";
+    case RUNDELAY_PREEMPT: return "PREEMPT";
     default:
         snprintf(unknown, sizeof(unknown), "%d", (int)reason);
         return unknown;
@@ -50,11 +50,11 @@ static void sched_rundelay_print(const void *data, int size)
     const struct sched_rundelay_event *e = data;
 
     (void)size;
-    printf("tgid=%u pid=%u prio=%d policy=%u rundelay=%llu reason=%s runnable_cpu=%d comm=%.*s\n",
+    printf("tgid=%u pid=%u prio=%d policy=%u rundelay=%llu reason=%s target_cpu=%d comm=%.*s\n",
            e->tgid, e->pid, e->prio, e->policy,
            (unsigned long long)e->rundelay,
            sched_rundelay_reason_name(e->reason),
-           e->runnable_cpu,
+           e->target_cpu,
            (int)strnlen(e->comm, sizeof(e->comm)), e->comm);
 }
 
@@ -67,14 +67,13 @@ static void sched_rundelay_print_row(const void *data, int size, uint64_t row)
         return;
     }
     if (row == 0)
-        printf("%-10s %-10s %-11s %-10s %-16s %-20s %-13s %s\n",
-               "tgid", "pid", "prio", "policy", "rundelay", "reason",
-               "runnable_cpu", "comm");
-    printf("%-10u %-10u %-11d %-10u %-16llu %-20s %-13d %.*s\n",
+        printf("%-10s %-10s %-11s %-10s %-16s %-10s %s\n",
+               "tgid", "pid", "prio", "policy", "rundelay",
+               "target_cpu", "comm");
+    printf("%-10u %-10u %-11d %-10u %-16llu %-10d %.*s\n",
            e->tgid, e->pid, e->prio, e->policy,
            (unsigned long long)e->rundelay,
-           sched_rundelay_reason_name(e->reason),
-           e->runnable_cpu,
+           e->target_cpu,
            (int)strnlen(e->comm, sizeof(e->comm)), e->comm);
 }
 

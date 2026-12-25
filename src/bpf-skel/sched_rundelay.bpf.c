@@ -155,7 +155,7 @@ int BPF_PROG(sched_switch, bool preempt, struct task_struct *prev, struct task_s
     e->policy = BPF_CORE_READ(next, policy);
     e->rundelay = bpf_ktime_get_ns() - r->time;
     e->reason = r->reason;
-    e->runnable_cpu = r->cpu;
+    e->target_cpu = r->cpu;
     BPF_CORE_READ_STR_INTO(&e->comm, next, comm);
     bpf_map_delete_elem(&runnable, &pid);
 
