@@ -8,7 +8,7 @@
  * placeholder DEFINE_EXPR_FILTER() naming the event struct, and
  * bpf_event_output(), the whole struct at once -- the perf_events map and
  * both of those come from bpf_event.bpf.h. Tracing a process is configured by
- * src/bpf_sched_rundelay.c. See src/bpf_event.c.
+ * sched_rundelay.c. See src/bpf_event.c.
  */
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
