@@ -101,6 +101,9 @@ struct bpf_event {
     struct bpf_event_scope scope;       /* own copy: cpus and tgids copied */
     struct perf_evsel *evsel;           /* not owned, see bpf_event_new() */
     void *s;                            /* the skeleton, once started */
+    void *src_ev;                       /* pointer returned by ops->new(); corresponds
+                                         * one-to-one with this struct bpf_event; NULL if
+                                         * the source has no new */
     struct prof_dev *dev;               /* the device this event belongs to */
     u64 iter_period;                    /* iter source: ns; 0 = one-shot, >0 = periodic */
     u64 next_row;                       /* simple format: row of the next event printed */
@@ -543,6 +546,11 @@ bool bpf_event_source_is_iter(struct bpf_event_source *src)
     return src->iter;
 }
 
+bool bpf_event_source_has_new(struct bpf_event_source *src)
+{
+    return src && src->ops && src->ops->new;
+}
+
 static bool field_accessible(struct bpf_event_source *src, const char *name)
 {
     struct global_var_declare *f;
@@ -576,6 +584,14 @@ void bpf_event_source_help(struct bpf_event_source *src)
     printf("name: bpf:%s\n", src->name);
     if (src->module)
         printf("module: %s\n", src->module);
+    if (src->ops && src->ops->args_help) {
+        const char *help = src->ops->args_help;
+        size_t len = strlen(help);
+
+        printf("%s", help);
+        if (len && help[len - 1] != '\n')
+            printf("\n");
+    }
     if (src->desc && src->desc[0])
         printf("desc: %s\n", src->desc);
     printf("format: %s %s, size %d\n", btf_is_union(st) ? "union" : "struct",
@@ -662,7 +678,8 @@ void bpf_event_source_print(struct bpf_event_source *src, const void *data, int 
         return;
     }
     if (src->ops && src->ops->print) {
-        src->ops->print(data, size);
+        /* No struct bpf_event exists here, so ops->new() was never called. */
+        src->ops->print(NULL, data, size);
         return;
     }
 
@@ -1143,6 +1160,77 @@ static void bpf_event_iter_hook(struct bpf_event *ev)
 }
 
 /* ---- bpf_event ---- */
+
+/* Skip leading blanks and drop trailing blanks. Returns the trimmed start. */
+static char *bpf_event_trim_arg(char *s)
+{
+    char *end;
+
+    while (*s == ' ' || *s == '\t')
+        s++;
+    end = s + strlen(s);
+    while (end > s && (end[-1] == ' ' || end[-1] == '\t'))
+        *--end = '\0';
+    return s;
+}
+
+/*
+ * Split @arg_text on commas into @argc/@argv. Quotes are skipped, not
+ * stripped. Each argument has leading and trailing blanks removed.
+ * @copy and @argv are for the caller to free; argv pointers live in @copy.
+ */
+static int bpf_event_split_args(const char *arg_text, int *argc, char ***argv, char **copy)
+{
+    char *s, *sep, **v = NULL, **nv;
+    int n = 0, cap = 0;
+
+    *argc = 0;
+    *argv = NULL;
+    *copy = NULL;
+    if (!arg_text || !arg_text[0])
+        return 0;
+
+    *copy = strdup(arg_text);
+    if (!*copy)
+        return -1;
+
+    s = *copy;
+    for (;;) {
+        if (n == cap) {
+            cap = cap ? cap * 2 : 4;
+            nv = realloc(v, cap * sizeof(*v));
+            if (!nv)
+                goto failed;
+            v = nv;
+        }
+        sep = next_sep(s, ',');
+        if (sep)
+            *sep = '\0';
+        v[n++] = bpf_event_trim_arg(s);
+        if (!sep)
+            break;
+        s = sep + 1;
+    }
+    *argc = n;
+    *argv = v;
+    return 0;
+
+failed:
+    free(v);
+    free(*copy);
+    *copy = NULL;
+    return -1;
+}
+
+static void bpf_event_release_src(struct bpf_event *ev)
+{
+    if (!ev || !ev->src_ev)
+        return;
+    if (ev->src->ops && ev->src->ops->release)
+        ev->src->ops->release(ev->src_ev);
+    ev->src_ev = NULL;
+}
+
 struct bpf_event *bpf_event_new(struct bpf_event_source *src,
                                 const struct bpf_event_config *config,
                                 const struct perf_event_attr *tmpl,
@@ -1153,9 +1241,25 @@ struct bpf_event *bpf_event_new(struct bpf_event_source *src,
     struct perf_cpu_map *cpus = NULL;
     struct perf_thread_map *threads = NULL;
     struct bpf_event *ev;
+    void *src_ev = NULL;
 
     if (source_parse(src) < 0)
         return NULL;
+    if (src->ops && src->ops->new) {
+        if (!src->ops->release || !src->ops->args_help) {
+            fprintf(stderr, "bpf:%s: a source with new() must also provide release() and args_help\n",
+                    src->name);
+            return NULL;
+        }
+    } else if (config->arg_text) {
+        fprintf(stderr, "bpf:%s: this source does not take arguments\n", src->name);
+        return NULL;
+    }
+    if (src->iter && src->ops && src->ops->attach) {
+        fprintf(stderr, "bpf:%s: an iterator source cannot provide attach()\n",
+                src->name);
+        return NULL;
+    }
     if (scope->type == BPF_EVENT_SCOPE_PROCESS && !(src->ops && src->ops->prepare)) {
         fprintf(stderr, "bpf:%s: can only trace cpus, not processes\n", src->name);
         return NULL;
@@ -1172,10 +1276,27 @@ struct bpf_event *bpf_event_new(struct bpf_event_source *src,
         return NULL;
     }
 
+    if (src->ops && src->ops->new) {
+        int argc = 0;
+        char **argv = NULL, *arg_copy = NULL;
+
+        if (bpf_event_split_args(config->arg_text, &argc, &argv, &arg_copy) < 0)
+            return NULL;
+        src_ev = src->ops->new(argc, argv);
+        free(argv);
+        free(arg_copy);
+        if (!src_ev)
+            return NULL;
+    }
+
     ev = calloc(1, sizeof(*ev));
-    if (!ev)
+    if (!ev) {
+        if (src_ev && src->ops && src->ops->release)
+            src->ops->release(src_ev);
         return NULL;
+    }
     ev->src = src;
+    ev->src_ev = src_ev;
     ev->dev = dev;
     ev->iter_period = config->period;
     ev->iter_fd = -1;
@@ -1264,6 +1385,7 @@ struct bpf_event *bpf_event_new(struct bpf_event_source *src,
     return ev;
 
 failed:
+    bpf_event_release_src(ev);
     if (ev->iter_timer_inited)
         timer_destroy(&ev->iter_timer);
     perf_cpu_map__put(cpus);
@@ -1335,6 +1457,8 @@ enum {
 static int bpf_event_load(struct bpf_event *ev, const char *filter, bool quiet, int verbose)
 {
     struct bpf_event_source *src = ev->src;
+    struct bpf_program *prog;
+    struct bpf_object *obj;
     libbpf_print_fn_t old = NULL;
     int err;
 
@@ -1343,17 +1467,18 @@ static int bpf_event_load(struct bpf_event *ev, const char *filter, bool quiet, 
         fprintf(stderr, "bpf:%s: failed to open the BPF object\n", src->name);
         return STEP_FAILED;
     }
+    obj = src->skel->obj(ev->s);
     /* The fallback without the filter follows, the error of this try only distracts. */
     if (quiet && !verbose)
         old = libbpf_set_print(quiet_print);
 
     err = STEP_FILTER;
-    if (filter && bpf_expr_filter_apply(src->skel->obj(ev->s), filter, verbose) < 0)
+    if (filter && bpf_expr_filter_apply(obj, filter, verbose) < 0)
         goto failed;
 
     err = STEP_FAILED;
     if (src->ops && src->ops->prepare) {
-        int ret = src->ops->prepare(ev->s, &ev->scope);
+        int ret = src->ops->prepare(ev->src_ev, ev->s, &ev->scope);
         if (ret < 0) {
             if (ret == -EOPNOTSUPP)
                 fprintf(stderr, "bpf:%s: cannot trace %s\n", src->name,
@@ -1379,9 +1504,27 @@ static int bpf_event_load(struct bpf_event *ev, const char *filter, bool quiet, 
             fprintf(stderr, "bpf:%s: failed to load the BPF object, may need a newer kernel or kernel BTF\n",
                     src->name);
         if (verbose)
-            bpf_event_dump_progs(src->skel->obj(ev->s));
+            bpf_event_dump_progs(obj);
         goto failed;
     }
+
+    bpf_object__for_each_program(prog, obj) {
+        const char *sec;
+
+        if (!bpf_program__autoload(prog))
+            continue;
+        sec = bpf_program__section_name(prog);
+        if (!sec || (strcmp(sec, "kprobe") && strcmp(sec, "kretprobe")))
+            continue;
+        if (!(src->ops && src->ops->attach)) {
+            fprintf(stderr, "bpf:%s: program '%s' uses SEC(\"%s\"), which is not attached automatically; the source needs attach()\n",
+                    src->name, bpf_program__name(prog), sec);
+            err = STEP_FAILED;
+            goto failed;
+        }
+        break;
+    }
+
     if (old)
         libbpf_set_print(old);
     return STEP_OK;
@@ -1474,8 +1617,15 @@ int bpf_event_start(struct bpf_event *ev, const char *filter, int flags, int ver
             err = bpf_event_attach_iter(ev);
         else
             err = src->skel->attach(ev->s);
+
         if (err && !src->iter)
             fprintf(stderr, "bpf:%s: failed to attach: %s\n", src->name, strerror(-err));
+
+        if (!err && src->ops && src->ops->attach) {
+            err = src->ops->attach(ev->src_ev, ev->s);
+            if (err)
+                fprintf(stderr, "bpf:%s: failed to attach\n", src->name);
+        }
     }
     if (err) {
         src->skel->destroy(ev->s);
@@ -1485,11 +1635,6 @@ int bpf_event_start(struct bpf_event *ev, const char *filter, int flags, int ver
     if (src->iter)
         bpf_event_iter_hook(ev);
     return ret;
-}
-
-void *bpf_event_skel(struct bpf_event *ev)
-{
-    return ev->s;
 }
 
 /*
@@ -1601,6 +1746,22 @@ void bpf_event_ksyms(struct bpf_event *ev, bpf_event_ksym_fn fn, void *priv)
         prog_ksyms(ev->src, prog, fn, priv);
 }
 
+void bpf_event_print(struct bpf_event *ev, const void *data, int size)
+{
+    struct bpf_event_source *src;
+
+    if (!ev || source_parse(ev->src) < 0) {
+        printf("\n");
+        return;
+    }
+    src = ev->src;
+    if (src->ops && src->ops->print) {
+        src->ops->print(ev->src_ev, data, size);
+        return;
+    }
+    bpf_event_source_print(src, data, size);
+}
+
 void bpf_event_print_row(struct bpf_event *ev, const void *data, int size)
 {
     struct bpf_event_source *src;
@@ -1611,10 +1772,10 @@ void bpf_event_print_row(struct bpf_event *ev, const void *data, int size)
     }
     src = ev->src;
     if (src->ops && src->ops->print_row) {
-        src->ops->print_row(data, size, ev->next_row++);
+        src->ops->print_row(ev->src_ev, data, size, ev->next_row++);
         return;
     }
-    bpf_event_source_print(src, data, size);
+    bpf_event_print(ev, data, size);
 }
 
 /*
@@ -1629,6 +1790,7 @@ void bpf_event_free(struct bpf_event *ev)
 {
     if (!ev)
         return;
+    bpf_event_release_src(ev);
     if (ev->src->iter) {
         list_del_init(&ev->iter_start_hook.node);
         list_del_init(&ev->iter_stop_hook.node);

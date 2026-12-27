@@ -9,11 +9,12 @@
 #include "ext_switch.h"
 #include "ext_switch.skel.h"
 
-static int ext_switch_prepare(void *s, const struct bpf_event_scope *scope)
+static int ext_switch_prepare(void *ev, void *s, const struct bpf_event_scope *scope)
 {
     struct ext_switch_bpf *obj = s;
     int i;
 
+    (void)ev;
     if (scope->type == BPF_EVENT_SCOPE_CPU) {
         for (i = 0; i < scope->nr_cpus; i++)
             obj->bss->work_cpus[scope->cpus[i]] = 1;
@@ -23,10 +24,11 @@ static int ext_switch_prepare(void *s, const struct bpf_event_scope *scope)
     return 0;
 }
 
-static void ext_switch_print(const void *data, int size)
+static void ext_switch_print(void *ev, const void *data, int size)
 {
     const struct ext_switch_event *e = data;
 
+    (void)ev;
     printf(" ext_switch: %u => %u %.16s prio %d%s\n", e->prev_pid, e->next_pid,
            e->next_comm, e->next_prio, e->preempt ? " preempt" : "");
 }

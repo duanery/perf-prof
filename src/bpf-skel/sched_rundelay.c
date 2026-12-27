@@ -17,10 +17,11 @@
 #include <bpf-skel/sched_rundelay.skel.h>
 #pragma GCC diagnostic pop
 
-static int sched_rundelay_prepare(void *s, const struct bpf_event_scope *scope)
+static int sched_rundelay_prepare(void *ev, void *s, const struct bpf_event_scope *scope)
 {
     struct sched_rundelay_bpf *obj = s;
 
+    (void)ev;
     if (scope->type == BPF_EVENT_SCOPE_CPU)
         return 0;
     // One process fits the rodata; more would take a map.
@@ -45,10 +46,11 @@ static const char *sched_rundelay_reason_name(enum sched_rundelay_reason reason)
     }
 }
 
-static void sched_rundelay_print(const void *data, int size)
+static void sched_rundelay_print(void *ev, const void *data, int size)
 {
     const struct sched_rundelay_event *e = data;
 
+    (void)ev;
     (void)size;
     printf("tgid=%u pid=%u prio=%d policy=%u rundelay=%llu reason=%s target_cpu=%d comm=%.*s\n",
            e->tgid, e->pid, e->prio, e->policy,
@@ -58,10 +60,11 @@ static void sched_rundelay_print(const void *data, int size)
            (int)strnlen(e->comm, sizeof(e->comm)), e->comm);
 }
 
-static void sched_rundelay_print_row(const void *data, int size, uint64_t row)
+static void sched_rundelay_print_row(void *ev, const void *data, int size, uint64_t row)
 {
     const struct sched_rundelay_event *e = data;
 
+    (void)ev;
     if (size < (int)sizeof(*e)) {
         printf("\n");
         return;

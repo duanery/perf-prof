@@ -2066,6 +2066,7 @@ struct perf_evsel *tp_evsel_new(struct tp *tp, struct perf_event_attr *tmpl)
             return NULL;
         config.scope = scope;
         config.period = tp->period;
+        config.arg_text = NULL;
         tp->bpf = bpf_event_new(tp->bpf_src, &config, attr, tp->dev);
         evsel = tp->bpf ? bpf_event_evsel(tp->bpf) : NULL;
     } else

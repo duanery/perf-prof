@@ -2,16 +2,23 @@
 #define __BPF_EVENT_H
 
 /*
- * BPF event sources: each src/bpf-skel/xxx.bpf.c listed as 'xxx.event.o' in
- * its Build file becomes the event `bpf:xxx', usable with -e like a
- * tracepoint. A source built outside, as a module xxx.event.so by
- * `make M=dir', is loaded at run time and is no different. See
- * src/bpf_event.c for the conventions a source follows.
+ * BPF event sources. A source is one BPF program plus optional userspace
+ * callbacks. perf-prof exposes it as the event `bpf:xxx', selected with -e
+ * like a tracepoint.
  *
- * This module knows the BPF side only: the registry, the event struct read
- * from BTF, and (per instance) the BPF object and its PERF_COUNT_SW_BPF_OUTPUT
- * evsel. How a source becomes a struct tp, and when an instance starts, is
- * the business of tep.c and monitor.c.
+ * A source built with perf-prof itself, or as a module xxx.event.so by
+ * `make M=dir' after installing the perf-prof devel package, is loaded at
+ * run time. This header is the only perf-prof header a module includes
+ * for the userspace callbacks in struct bpf_event_ops.
+ *
+ * -e bpf:xxx or -e bpf:xxx/EXPR/ selects a source. EXPR is the kernel-side
+ * filter. An iterator source is a BPF iterator; -e bpf:xxx//period= sets
+ * how often it is read. A parameterized source is selected with
+ * -e bpf:xxx(arg1,arg2). The text inside the parentheses is split on
+ * commas. Each piece has leading and trailing spaces and tabs removed.
+ * Quotes are kept, and a comma inside quotes does not split. Those pieces
+ * are argc and argv. With no parentheses, or with empty parentheses,
+ * argc is 0.
  */
 
 #include <stdbool.h>
@@ -79,34 +86,92 @@ struct bpf_event_scope {
     int nr_tgids;
 };
 
-/* The userspace part of a source, attached by its own .c with BPF_EVENT_OPS(). Every member is optional. */
+/*
+ * Userspace callbacks of one BPF event source. This is the interface an
+ * out-of-tree module implements. Register them from the source's .c file
+ * with BPF_EVENT_OPS(). Every member may be NULL, except that a source
+ * with new() must also provide release() and args_help. An iterator
+ * source may provide new(). An iterator source must not provide attach().
+ */
 struct bpf_event_ops {
     /*
-     * Configure the source for @scope: called once after every open, before
-     * load. @s is what open() returned, to be cast to struct xxx_bpf * for
-     * setting rodata, bss or autoload. Return 0 to go on; -EOPNOTSUPP when the
-     * source cannot serve this scope (e.g. more than one process); any other
-     * negative value on failure. Without prepare, a source supports
-     * SCOPE_CPU only, and nothing is set.
+     * Help text printed by `-e bpf:xxx help', before the event fields.
+     * Describe the arguments of -e bpf:xxx(arg1,arg2) and show an
+     * example. Required when new is set. help does not call new(), so
+     * this text must be printable without new() having been called.
      */
-    int (*prepare)(void *s, const struct bpf_event_scope *scope);
+    const char *args_help;
     /*
-     * Print the fields of one event on a line the caller has already
-     * prefixed (comm, pid, cpu, time, event name, ...), ending with a
-     * newline. For structs the generic BTF printing cannot express, such as
-     * a stack the source sampled itself. @size is the raw size, which may
-     * include padding added by the kernel. NULL: print generically from BTF.
+     * Called once for each -e bpf:xxx or -e bpf:xxx(...) that uses this
+     * source. @argc and @argv come from the parentheses: the text is
+     * split on commas, and each argument has leading and trailing
+     * spaces and tabs removed. Quotes are left in place. A comma inside
+     * quotes does not split. With no parentheses, or with empty
+     * parentheses, @argc is 0. @argv is valid only during this call;
+     * copy any string the returned object must keep.
+     * Return the source's own object for this -e selection. That
+     * pointer corresponds one-to-one with this -e bpf:xxx or
+     * bpf:xxx(...). perf-prof stores the pointer and passes the same
+     * pointer back as @ev to prepare, attach, print, print_row and
+     * release. The source defines the structure of the returned object.
+     * Return NULL on error, after printing the reason to stderr.
+     * NULL: this source does not accept -e bpf:xxx(...).
      */
-    void (*print)(const void *data, int size);
+    void *(*new)(int argc, char **argv);
     /*
-     * Print the event in the simple format, where the caller has not
-     * printed a prefix: the source owns the whole output, may print a
-     * header line, align columns and add columns, ending with a newline.
-     * @row is the 0-based row of the event in this instance; an iterator
-     * source starts at 0 again for every round. NULL: fall back to print()
-     * or the generic BTF printing.
+     * Configure the opened BPF skeleton for @scope, after every open
+     * and before load. @ev is the pointer returned by new() for this
+     * -e bpf:xxx or bpf:xxx(...), or NULL if the source has no new().
+     * @s is what the skeleton open() returned; cast it to
+     * struct xxx_bpf * to set rodata, bss, autoload, or an attach
+     * target. Without -p and without -t, @scope is the CPUs of -C, or
+     * every online CPU if -C is omitted. With -p or -t, @scope is
+     * those processes. Return 0 to continue; -EOPNOTSUPP when this
+     * scope cannot be served; any other negative value on failure.
+     * Without prepare, a source can trace CPUs only, and nothing is
+     * set. If /EXPR/ cannot run in the kernel, prepare() may be called
+     * again with the same @ev.
      */
-    void (*print_row)(const void *data, int size, uint64_t row);
+    int (*prepare)(void *ev, void *s, const struct bpf_event_scope *scope);
+    /*
+     * Attach programs that skeleton auto-attach leaves alone, after the
+     * default attach. Bare SEC("kprobe") and SEC("kretprobe") are such
+     * programs. @ev is the pointer returned by new() for this
+     * -e bpf:xxx or bpf:xxx(...), or NULL if the source has no new().
+     * @s is the skeleton. Return 0 or a negative value. On failure,
+     * destroy links created in this call before returning. An iterator
+     * source must not provide attach().
+     */
+    int (*attach)(void *ev, void *s);
+    /*
+     * Print one sample on a line that already has a prefix (comm, pid,
+     * cpu, time, event name, ...), ending with a newline. Use this when
+     * the default BTF print cannot express the sample, for example a
+     * stack the source collected itself. @ev is the pointer returned by
+     * new() for this -e bpf:xxx or bpf:xxx(...), or NULL if the source
+     * has no new(). @size is the raw sample size, which may include
+     * kernel padding.
+     * NULL: print the fields from BTF.
+     */
+    void (*print)(void *ev, const void *data, int size);
+    /*
+     * Print one sample in the simple format, with no prefix: the source
+     * owns the whole line, and may print a header, align columns, or
+     * add columns, ending with a newline. @ev is the pointer returned
+     * by new() for this -e bpf:xxx or bpf:xxx(...), or NULL if the
+     * source has no new(). @row is the 0-based row; an iterator source
+     * starts again at 0 for every -e bpf:xxx//period= round.
+     * NULL: fall back to print(), or to BTF printing.
+     */
+    void (*print_row)(void *ev, const void *data, int size, uint64_t row);
+    /*
+     * Destroy @ev and the objects it owns, including links created in
+     * attach(). @ev is the pointer returned by new() for this
+     * -e bpf:xxx or bpf:xxx(...). Called once for each successful
+     * new(). Must tolerate links that were never created. perf-prof
+     * destroys the BPF skeleton after release() returns.
+     */
+    void (*release)(void *ev);
 };
 
 /*
@@ -116,7 +181,7 @@ struct bpf_event_ops {
  * is refused if perf-prof has another: bump it with any change to them that
  * an already built module would not survive.
  */
-#define BPF_EVENT_ABI 2
+#define BPF_EVENT_ABI 3
 
 /*
  * Called from the constructors, of perf-prof itself or of a module being
@@ -173,11 +238,15 @@ int bpf_event_source_size(struct bpf_event_source *src);            /* sizeof th
 const char *bpf_event_source_desc(struct bpf_event_source *src);    /* BPF_EVENT_DESC(); "" if failed */
 /* Whether the source is a BPF iterator (its program has BPF_TRACE_ITER). */
 bool bpf_event_source_is_iter(struct bpf_event_source *src);
+/* Whether the source takes parenthesized arguments (ops->new). */
+bool bpf_event_source_has_new(struct bpf_event_source *src);
 /* Description, then every member's type, offset, size and sign, as a tracefs format does. */
 void bpf_event_source_help(struct bpf_event_source *src);
 /*
  * Print the fields of one event: ops->print if the source has it, otherwise
  * "a=1 b=2 comm=x\n" from BTF. Fields past @size are left out.
+ * Used when only the source is known and no started event object exists;
+ * ops->print is then called with @ev NULL.
  */
 void bpf_event_source_print(struct bpf_event_source *src, const void *data, int size);
 
@@ -187,6 +256,7 @@ void bpf_event_source_print(struct bpf_event_source *src, const void *data, int 
 struct bpf_event_config {
     struct bpf_event_scope scope;   /* what to trace */
     uint64_t period;                /* iter sources: ns; 0 = one-shot, >0 = periodic */
+    const char *arg_text;           /* text inside the parentheses; NULL if none */
 };
 
 /*
@@ -221,8 +291,6 @@ struct perf_evsel *bpf_event_evsel(struct bpf_event *ev);
  *     -EINVAL if the evsel is not open, -EBUSY if already started.
  */
 int bpf_event_start(struct bpf_event *ev, const char *filter, int flags, int verbose);
-/* For the source's own code: the skeleton (struct xxx_bpf *) once started, else NULL. */
-void *bpf_event_skel(struct bpf_event *ev);
 /*
  * Call @fn for every JITed function of the started programs, named as in
  * /proc/kallsyms: bpf_prog_<tag>_<name>. Nothing if not started, or the
@@ -230,10 +298,16 @@ void *bpf_event_skel(struct bpf_event *ev);
  */
 void bpf_event_ksyms(struct bpf_event *ev, bpf_event_ksym_fn fn, void *priv);
 /*
+ * Print one event on a line the caller has already prefixed.
+ * Used by perf-prof itself. @ev is the started event object from
+ * bpf_event_new(), not the pointer returned by ops->new().
+ */
+void bpf_event_print(struct bpf_event *ev, const void *data, int size);
+/*
  * Print one event in the simple format (no caller prefix), using @ev's row
- * counter: ops->print_row if the source has it, otherwise
- * bpf_event_source_print(). The row counter is advanced when print_row is
- * used; it is reset for every iterator round.
+ * counter: ops->print_row if the source has it, otherwise bpf_event_print().
+ * The row counter is advanced when print_row is used; it is reset for every
+ * iterator round.
  */
 void bpf_event_print_row(struct bpf_event *ev, const void *data, int size);
 
@@ -249,6 +323,7 @@ static inline struct global_var_declare *bpf_event_source_fields(struct bpf_even
 static inline int bpf_event_source_size(struct bpf_event_source *src) { return -1; }
 static inline const char *bpf_event_source_desc(struct bpf_event_source *src) { return ""; }
 static inline bool bpf_event_source_is_iter(struct bpf_event_source *src) { return false; }
+static inline bool bpf_event_source_has_new(struct bpf_event_source *src) { return false; }
 static inline void bpf_event_source_help(struct bpf_event_source *src) { }
 static inline void bpf_event_source_print(struct bpf_event_source *src, const void *data, int size) { }
 static inline struct bpf_event *bpf_event_new(struct bpf_event_source *src,
@@ -257,8 +332,8 @@ static inline struct bpf_event *bpf_event_new(struct bpf_event_source *src,
                                               struct prof_dev *dev) { return NULL; }
 static inline struct perf_evsel *bpf_event_evsel(struct bpf_event *ev) { return NULL; }
 static inline int bpf_event_start(struct bpf_event *ev, const char *filter, int flags, int verbose) { return -EOPNOTSUPP; }
-static inline void *bpf_event_skel(struct bpf_event *ev) { return NULL; }
 static inline void bpf_event_ksyms(struct bpf_event *ev, bpf_event_ksym_fn fn, void *priv) { }
+static inline void bpf_event_print(struct bpf_event *ev, const void *data, int size) { }
 static inline void bpf_event_print_row(struct bpf_event *ev, const void *data, int size) { }
 static inline void bpf_event_free(struct bpf_event *ev) { }
 
