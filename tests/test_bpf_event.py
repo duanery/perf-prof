@@ -54,6 +54,7 @@ def test_list():
             found.add(line.strip())
     assert 'bpf:sched_rundelay' in found
     assert 'bpf:iter_demo' in found
+    assert 'bpf:funclat_demo' in found
     # bpf:kvm_exit is not built in, but it may come from an external module,
     # so its presence is not asserted either way.
 
@@ -668,3 +669,106 @@ def test_module_group_writable(modules, monkeypatch):
 def test_module_missing_dir(monkeypatch):
     monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', '/nonexistent/perf-prof-bpf-events')
     expect_error(['list', 'bpf'], 'cannot read /nonexistent/perf-prof-bpf-events')
+
+
+#
+# Parameterized sources: bpf:name(arg,...). funclat_demo is the built-in demo.
+#
+def test_param_rejects_parens_without_new():
+    expect_error(['trace', '-e', 'bpf:sched_rundelay()', '-N', '1'],
+                 'this source does not take arguments')
+
+def test_param_help():
+    for event in ('bpf:funclat_demo', 'bpf:funclat_demo(vfs_read)'):
+        found = []
+        for std, line in PerfProf(['trace', '-e', event, 'help']).run(3, False):
+            if std == PerfProf.STDOUT:
+                found.append(line)
+        out = ''.join(found)
+        assert any(line.strip() == 'bpf:funclat_demo' for line in found)
+        assert 'args: func[,min_ns]' in out
+        assert 'field:unsigned long long lat;' in out
+
+def test_param_bad_args():
+    expect_error(['trace', '-e', 'bpf:funclat_demo', '-N', '1'],
+                 'need a function name')
+    expect_error(['trace', '-e', 'bpf:funclat_demo()', '-N', '1'],
+                 'need a function name')
+    expect_error(['trace', '-e', 'bpf:funclat_demo(vfs_read,1,2)', '-N', '1'],
+                 'usage: func[,min_ns]')
+    expect_error(['trace', '-e', 'bpf:funclat_demo(vfs_read', '-N', '1'],
+                 'unmatched parentheses')
+
+def test_param_quoted_comma():
+    # The comma stays inside one argument; quotes are not stripped, so attach
+    # looks up that literal name and fails.
+    expect_error(['trace', '-e', 'bpf:funclat_demo("vfs_read,vfs_write")', '-N', '1'],
+                 'vfs_read,vfs_write')
+
+def kprobe_leftover(name):
+    for path in ('/sys/kernel/debug/kprobes/list',
+                 '/sys/kernel/tracing/kprobe_events'):
+        try:
+            with open(path) as f:
+                if name in f.read():
+                    return True
+        except OSError:
+            pass
+    return False
+
+def test_param_latency(runtime, memleak_check, monkeypatch, tmp_path):
+    monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', str(tmp_path))
+    lines = []
+    prof = PerfProf(['trace', '-e', 'bpf:funclat_demo( vfs_read , 0 )', '-N', '3', '-m', '64'])
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std == PerfProf.STDOUT:
+            lines.append(line)
+    assert any('bpf:funclat_demo: func=vfs_read lat=' in line for line in lines)
+    assert not kprobe_leftover('vfs_read')
+
+def test_param_two_funcs(runtime, memleak_check, monkeypatch, tmp_path):
+    monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', str(tmp_path))
+    seen = set()
+    prof = PerfProf(['trace', '-e',
+                     'bpf:funclat_demo(vfs_read),bpf:funclat_demo(vfs_write)',
+                     '-N', '40', '-m', '64'])
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std == PerfProf.STDOUT and 'bpf:funclat_demo: func=' in line:
+            if 'func=vfs_read ' in line:
+                seen.add('vfs_read')
+            if 'func=vfs_write ' in line:
+                seen.add('vfs_write')
+    assert seen == {'vfs_read', 'vfs_write'}
+
+def test_param_print_row(runtime, memleak_check, monkeypatch, tmp_path):
+    monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', str(tmp_path))
+    lines = []
+    prof = PerfProf(['bpf-print', '-e', 'bpf:funclat_demo(vfs_read)', '-N', '2', '-m', '64'])
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std == PerfProf.STDOUT:
+            lines.append(line)
+    assert any(line.startswith('func') and 'lat' in line and 'pid' in line for line in lines)
+    assert any(line.startswith('vfs_read') for line in lines)
+
+def test_param_python_handler():
+    found = []
+    for std, line in PerfProf(['python', '-e', 'bpf:funclat_demo(vfs_read)', 'help']).run(3, False):
+        if std == PerfProf.STDOUT:
+            found.append(line)
+    out = ''.join(found)
+    assert 'def bpf__funclat_demo(event):' in out
+
+def test_param_sql_table(runtime, memleak_check, monkeypatch, tmp_path):
+    monkeypatch.setenv('PERF_PROF_BPF_EVENT_PATH', str(tmp_path))
+    lines = []
+    prof = PerfProf(['sql', '-e', 'bpf:funclat_demo(vfs_read)', '-i', '1000',
+                     '--query', 'select lat, pid from funclat_demo limit 1'])
+    for std, line in prof.run(runtime, memleak_check):
+        result_check(std, line, runtime, memleak_check)
+        if std == PerfProf.STDOUT:
+            lines.append(line)
+    assert any('funclat_demo' in line for line in lines)
+    assert any('lat' in line and 'pid' in line for line in lines)
