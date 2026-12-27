@@ -363,6 +363,11 @@ BPF 程序的上下文里补齐。BPF 程序挂在 hook 上，对所有任务、
 - 依赖：`src/bpf_event.c`（`expr_filter()` 是 subprog，事件在 `.bss`）、`src/bpf-skel/*.bpf.c`（CO-RE）
 - 做法与后果：模块本身的门槛是 v5.2；用了 CO-RE 的源还需要内核 BTF，libbpf 也会到 `/boot/vmlinux-*` 等处找，所以不按 `/sys/kernel/btf/vmlinux` 判断。加载失败时提示 "may need a newer kernel or kernel BTF"，不只转述 verifier 日志。
 
+#### BPF 程序挂到 kprobe
+- 内核：`kernel/trace/trace_kprobe.c`；2541517c32be ("tracing, perf: Implement BPF programs attached to kprobes"), in v4.1
+- 依赖：`src/bpf-skel/funclat_demo.c` `funclat_demo_attach()`
+- 做法与后果：`bpf_program__attach_kprobe()` 优先走 perf kprobe PMU，没有该 PMU 时退回 tracefs 的 `kprobe_events`。`SEC("kprobe")` 与 `SEC("kretprobe")` 不会被 skeleton 自动挂上，源必须自己 attach；挂上的 link 不在 skeleton 里，要由源在 `release` 时销毁。
+
 #### bpf_perf_event_output() 每 cpu 嵌套最多 3 层
 - 内核：`kernel/trace/bpf_trace.c` `bpf_trace_sds`；9594dc3c7e71 ("bpf: fix nested bpf tracepoints with per-cpu data"), in v5.2
 - 依赖：各 `.bpf.c`

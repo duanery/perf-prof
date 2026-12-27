@@ -257,6 +257,7 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
   - 写一个新源：`.bpf.c` 里写 `BPF_EVENT_DESC("...")`、名为 `perf_events` 的 `PERF_EVENT_ARRAY` map、`DEFINE_EXPR_FILTER(struct 事件)`，
     用 `perf_output()` 输出整个结构体；`src/bpf-skel/Build` 加 `xxx.event.o`。skeleton 由模板生成，缺 `bpf_event_desc` 或 `perf_events` 编译失败。
     需要源自己的配置（跟踪进程、写 rodata）加 `ops->prepare`；结构体里有通用打印表达不了的内容（采样栈等）加 `ops->print`，`BPF_EVENT_OPS(xxx, &ops)` 注册。
+    需要命令行参数时实现 `ops->new(argc, argv)`、`ops->release` 和 `ops->args_help`。用法是 `bpf:name(arg,...)`：括号内按逗号拆开并去掉前后空白，`argv` 只在 `new` 期间有效。`new` 返回的事件会传给后续回调。`tp->name` 只保留括号前的名字。裸 `SEC("kprobe")` / `SEC("kretprobe")` 不会被 skeleton 自动挂上，源要在 `ops->attach` 里挂，并在 `release` 里销毁 link。iterator 源可以提供 `new`，不能提供 `attach`。范例：`src/bpf-skel/funclat_demo.c`。
     `bpf-print` 单事件打印走 `ops->print_row`（参数带实例行号 `row`，0 起，iter 源每轮开始重置）；源可在其中自行输出表头、对齐列和额外列，未实现时回退 `ops->print` 或 BTF 通用打印。
     范例：`src/bpf-skel/sched_rundelay.c`（单进程）。`bpf_kvm_exit` 分析器不是事件源：它自己 open 同一份
     skeleton（`kvm_exit.skel.h`），只共用 `bpf_event_scope` / `tp_bpf_scope()`，`kvm_exit_prepare()` 也只给它自己用。

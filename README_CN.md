@@ -252,7 +252,7 @@ EVENT: sys:name[/filter/ATTR/ATTR/.../]
        uprobe:BINARY:offset[/filter/ATTR/ATTR/.../]
        uretprobe:BINARY:fn[/filter/ATTR/ATTR/.../]
        uretprobe:BINARY:offset[/filter/ATTR/ATTR/.../]
-       bpf:name[/EXPR/ATTR/ATTR/.../]
+       bpf:name[(arg[,arg...])][/EXPR/ATTR/ATTR/.../]
 
        当 `fn` 在 BINARY 中对应多个偏移（如 glibc 多版本符号、
        同名 static 函数）时，解析器会列出每个候选偏移及其符号
@@ -261,7 +261,12 @@ EVENT: sys:name[/filter/ATTR/ATTR/.../]
        bpf:name 是 perf-prof 内置或模块 xxx.event.so（`make M=dir` 编译，
        从 $PERF_PROF_BPF_EVENT_PATH 与 /usr/lib64/perf-prof/bpf-events 加载）
        中的 BPF 程序产生的事件（`perf-prof list bpf` 列出，
-       `perf-prof trace -e bpf:name help` 查看字段）。EXPR 是以事件字段为变量的
+       `perf-prof trace -e bpf:name help` 查看字段）。
+       需要参数的源写成 bpf:name(arg[,arg...])。括号内按逗号拆开，并去掉每个参数
+       前后的空白；参数含义由事件源自己解释。事件名、python handler 和 sql 表名
+       仍是括号前的名字；同一源的两个事件用 alias= 区分。
+       例如 bpf:funclat_demo(vfs_read) 输出 vfs_read 的调用耗时。
+       EXPR 是以事件字段为变量的
        C 表达式，在内核态执行：不满足的事件不会送到用户态。只能采样（不能计数），
        `-p/-t` 最多跟踪一个进程，不支持 --cgroups。
        iterator 源（BPF_TRACE_ITER，如 SEC("iter/task") 的 bpf:iter_demo）在

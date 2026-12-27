@@ -31,7 +31,7 @@ OPTION:
 - `-o, --output <file>` - 输出到文件
 
 PROFILER OPTION:
-- `-e, --event <EVENT,...>` - BPF 事件选择器，`bpf:name[/EXPR/ATTR/.../]`；
+- `-e, --event <EVENT,...>` - BPF 事件选择器，`bpf:name[(arg[,arg...])][/EXPR/ATTR/.../]`；
   `EXPR` 是内核态过滤表达式，`help` 可查看字段（例如 `perf-prof bpf-print -e bpf:sched_rundelay help`）。
   支持 `list bpf` 列出的内置与模块事件源、通配符与多个事件。
 
@@ -40,7 +40,7 @@ PROFILER OPTION:
   可获得该实例的行号（iter 源每轮开始重置为 0），自行决定是否在 `row == 0` 输出表头、如何对齐列以及
   是否追加额外列；没有 `ops->print_row` 时回退到 `ops->print`，再回退到 BTF 通用 `field=value` 打印。
 - **多个事件**：每行先输出事件名（去掉 `bpf:` 前缀）、冒号和空格，再输出行内字段，
-  例如 `sched_rundelay: tgid=... rundelay=...`；此时走 `bpf_event_source_print()`。
+  例如 `sched_rundelay: tgid=... rundelay=...`；此时走 `bpf_event_print()`，打印回调能拿到该事件自己的参数。
 - 通用 BTF 打印的字段之间以单个空格分隔，行首行尾没有多余空格。
 
 ### 示例

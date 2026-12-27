@@ -345,6 +345,7 @@ perf-prof top -h
    perf-prof list bpf                                  # 列出
    perf-prof trace -e bpf:sched_rundelay help          # 说明与字段
    -e 'bpf:sched_rundelay/rundelay>1000000/'           # 调度延迟（唤醒/被抢占到运行）>1ms，内核态过滤
+   perf-prof trace -e 'bpf:funclat_demo(vfs_read)'     # 参数化源：vfs_read 的调用耗时
    perf-prof trace -e bpf:iter_demo                    # iterator 源：读一遍所有任务后自行退出（需 5.8+ 内核）
    perf-prof trace -e 'bpf:iter_demo/pid<10/'          # iterator 源同样支持内核态过滤
    ```
@@ -683,7 +684,7 @@ EVENT: sys:name[/filter/ATTR/ATTR/.../]
       uprobe:BINARY:offset[/filter/ATTR/ATTR/.../]
       uretprobe:BINARY:fn[/filter/ATTR/ATTR/.../]
       uretprobe:BINARY:offset[/filter/ATTR/ATTR/.../]
-      bpf:name[/EXPR/ATTR/ATTR/.../]
+      bpf:name[(arg[,arg...])][/EXPR/ATTR/ATTR/.../]
 filter: trace events filter
 ```
 

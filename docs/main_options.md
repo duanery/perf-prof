@@ -273,7 +273,7 @@ perf-prof 工具提供了丰富的选项参数，用于控制分析器的行为�
   - **类型**: string
   - **可重复**: 对于`multi-trace`、`syscalls`、`kmemprof`、`nested-trace`、`rundelay`为true，其他为false
   - **值描述**: 支持多个事件，逗号分隔，参考"perf-prof 事件格式"。BPF iterator 事件源（如 `bpf:iter_demo`）缺省读一遍后退出，可用事件属性 `period=<时间>` 指定扫描周期（仅 iterator 源支持；缺省或 `period=0` 为单次，`>0` 时每 period 再读一轮）
-  - **示例**: ["sched:sched_wakeup", "kprobe:try_to_wake_up", "kprobe:kvm:vcpu_load", "uprobe:/lib64/libc.so.6:printf", "bpf:sched_rundelay/rundelay>1000000/", "bpf:iter_demo", "bpf:iter_demo//period=0/", "sched:sched_wakeup,sched:sched_switch"]
+  - **示例**: ["sched:sched_wakeup", "kprobe:try_to_wake_up", "kprobe:kvm:vcpu_load", "uprobe:/lib64/libc.so.6:printf", "bpf:sched_rundelay/rundelay>1000000/", "bpf:funclat_demo(vfs_read)", "bpf:iter_demo", "bpf:iter_demo//period=0/", "sched:sched_wakeup,sched:sched_switch"]
 
 - `-F, --freq <n>`               指定采样频率
   - **变量名**: `freq`

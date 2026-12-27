@@ -276,7 +276,7 @@ def framework_svg():
     # perf_event source.
     d.rect(BX, SY, BW, 58, 10, C["p1"], C["violet"], 1.2)
     d.text(BX + 16, SY + 22, "BPF event · built-in", 13, C["violet"], 700)
-    d.text(BX + 16, SY + 39, "sched_rundelay · iter_demo", 10.5, C["tx2"], mono=True)
+    d.text(BX + 16, SY + 39, "sched_rundelay · funclat_demo", 10.5, C["tx2"], mono=True)
     d.text(BX + 16, SY + 52, "compiled into the binary", 9.5, C["tx3"])
 
     BY1 = SY + 66

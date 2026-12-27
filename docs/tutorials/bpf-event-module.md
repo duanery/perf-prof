@@ -171,10 +171,11 @@ BPF 事件源必须遵守下面几条，不遵守的在编译期或 `help` 时�
 #include "wakeup.skel.h"
 #pragma GCC diagnostic pop
 
-static int wakeup_prepare(void *s, const struct bpf_event_scope *scope)
+static int wakeup_prepare(void *ev, void *s, const struct bpf_event_scope *scope)
 {
     struct wakeup_bpf *obj = s;
 
+    (void)ev;
     if (scope->type == BPF_EVENT_SCOPE_CPU)
         return 0;
     if (scope->nr_tgids > 1)
@@ -183,9 +184,11 @@ static int wakeup_prepare(void *s, const struct bpf_event_scope *scope)
     return 0;
 }
 
-static void wakeup_print(const void *data, int size)
+static void wakeup_print(void *ev, const void *data, int size)
 {
     const struct wakeup_event *e = data;
+
+    (void)ev;
 
     printf(" wakeup: pid=%u tgid=%u prio=%d waker_cpu=%d comm=%.16s\n",
            e->pid, e->tgid, e->prio, e->waker_cpu, e->comm);
@@ -301,15 +304,17 @@ char LICENSE[] SEC("license") = "GPL";
 #include "itertask.skel.h"
 #pragma GCC diagnostic pop
 
-static int itertask_prepare(void *s, const struct bpf_event_scope *scope)
+static int itertask_prepare(void *ev, void *s, const struct bpf_event_scope *scope)
 {
+    (void)ev;
     return 0;   /* 演示：不按 scope 过滤，iter/task 遍历所有任务 */
 }
 
-static void itertask_print(const void *data, int size)
+static void itertask_print(void *ev, const void *data, int size)
 {
     const struct itertask_event *e = data;
 
+    (void)ev;
     (void)size;
     printf(" tgid=%u pid=%u prio=%d comm=%.*s\n",
            e->tgid, e->pid, e->prio,
