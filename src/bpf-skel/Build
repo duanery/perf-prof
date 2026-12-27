@@ -3,4 +3,6 @@ perf-prof-$(CONFIG_LIBBPF) += sched_rundelay.event.o
 perf-prof-$(CONFIG_LIBBPF) += sched_rundelay.o
 perf-prof-$(CONFIG_LIBBPF) += iter_demo.event.o
 perf-prof-$(CONFIG_LIBBPF) += iter_demo.o
+perf-prof-$(CONFIG_LIBBPF) += funclat_demo.event.o
+perf-prof-$(CONFIG_LIBBPF) += funclat_demo.o
 perf-prof-$(CONFIG_LIBBPF) += task_comm.skel.h
