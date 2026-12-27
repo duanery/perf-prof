@@ -809,10 +809,19 @@ static int parse_event_head(char *s, struct event_head *out)
      */
     if (head_starts_with(s, "bpf:", &rest)) {
         bool found;
+        char *paren, saved = 0;
 
         slash_naive = next_sep(rest, '/');
         if (slash_naive) *slash_naive = '\0';
+        /* Lookup uses the name before '(', so bpf:name(args) finds the source. */
+        paren = strchr(rest, '(');
+        if (paren) {
+            saved = *paren;
+            *paren = '\0';
+        }
         found = !!bpf_event_source_find(rest);
+        if (paren)
+            *paren = saved;
         if (slash_naive) *slash_naive = '/';
         if (found) {
             out->kind = EVT_HEAD_BPF;
@@ -1291,6 +1300,8 @@ struct tp_list *tp_list_new(struct prof_dev *dev, char *event_str)
         profiler *prof = NULL;
         struct env *env = NULL;
         struct event_head head;
+        char *paren;
+        char *close;
 
         tp->dev = dev;
 
@@ -1375,7 +1386,29 @@ struct tp_list *tp_list_new(struct prof_dev *dev, char *event_str)
         case EVT_HEAD_BPF:
             sys = head.sys;
             name = head.body;
+            paren = strchr(name, '(');
+            if (paren) {
+                if (paren == name) {
+                    fprintf(stderr, "bpf: empty event name before '('\n");
+                    goto err_out;
+                }
+                close = next_sep(paren + 1, ')');
+                if (!close || close[1] != '\0') {
+                    fprintf(stderr, "bpf:%.*s: unmatched parentheses\n",
+                            (int)(paren - name), name);
+                    goto err_out;
+                }
+                tp->bpf_args = strdup(paren + 1);
+                if (!tp->bpf_args)
+                    goto err_out;
+                tp->bpf_args[strlen(tp->bpf_args) - 1] = '\0';
+                *paren = '\0';
+            }
             tp->bpf_src = bpf_event_source_find(name);
+            if (tp->bpf_args && !bpf_event_source_has_new(tp->bpf_src)) {
+                fprintf(stderr, "bpf:%s: this source does not take arguments\n", name);
+                goto err_out;
+            }
             id = tp_bpf_id(tp->bpf_src);
             if (id < 0)
                 goto err_out;
@@ -1701,6 +1734,7 @@ void tp_list_free(struct tp_list *tp_list)
         if (tp->bpf)
             bpf_event_ksyms(tp->bpf, tp_bpf_ksyms_del, NULL);
         bpf_event_free(tp->bpf);
+        free(tp->bpf_args);
         if (tp->tp_cpu_prog)
             expr_destroy(tp->tp_cpu_prog);
         if (tp->tp_pid_prog)
@@ -1925,7 +1959,7 @@ void tp_print_event(struct tp *tp, unsigned long long ts, int cpu, int tid, void
                 printf("\n");
             tep__unref();
         } else if (tp_is_bpf(tp)) {
-            bpf_event_source_print(tp->bpf_src, data, size);
+            bpf_event_print(tp->bpf, data, size);
         } else {
             if (tp->id == KPROBE) {
                 struct kprobe_trace_entry_head *field = data;
@@ -2066,7 +2100,7 @@ struct perf_evsel *tp_evsel_new(struct tp *tp, struct perf_event_attr *tmpl)
             return NULL;
         config.scope = scope;
         config.period = tp->period;
-        config.arg_text = NULL;
+        config.arg_text = tp->bpf_args;
         tp->bpf = bpf_event_new(tp->bpf_src, &config, attr, tp->dev);
         evsel = tp->bpf ? bpf_event_evsel(tp->bpf) : NULL;
     } else

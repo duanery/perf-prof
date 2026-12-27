@@ -149,7 +149,7 @@ static void bpf_print_sample(struct prof_dev *dev, union perf_event *event, int 
     bpf_print_raw(event, ctx->has_time, &data, &size);
     if (ctx->tp_list->nr_real_tp > 1) {
         printf("%s: ", tp->name);
-        bpf_event_source_print(tp->bpf_src, data, size);
+        bpf_event_print(tp->bpf, data, size);
     } else if (tp->bpf) {
         bpf_event_print_row(tp->bpf, data, size);
     } else {

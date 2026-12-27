@@ -729,7 +729,7 @@ perfclock_t prof_dev_list_minevtime(void);
     "         uprobe:BINARY:offset[/filter/ATTR/ATTR/.../]\n"                       \
     "         uretprobe:BINARY:fn[/filter/ATTR/ATTR/.../]\n"                        \
     "         uretprobe:BINARY:offset[/filter/ATTR/ATTR/.../]\n"                    \
-    "         bpf:name[/EXPR/ATTR/ATTR/.../]\n"                                     \
+    "         bpf:name[(arg[,arg...])][/EXPR/ATTR/ATTR/.../]\n"                     \
     "  filter: trace events filter\n"                                               \
     "  EXPR of bpf:name: filter in the kernel, a C expression of its fields\n"
 #define EVENT_HELP_EXPR \

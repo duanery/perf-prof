@@ -160,6 +160,7 @@ struct tp {
     // bpf:xxx, see bpf_event.h
     struct bpf_event_source *bpf_src;
     struct bpf_event *bpf;  // created by tp_evsel_new(), freed by tp_list_free()
+    char *bpf_args;         // text inside bpf:name(...); NULL if no parentheses
     u64 period;             // iter source: ATTR period= in ns; 0 = one-shot
     bool period_set;        // ATTR period= was given (even as 0)
 };
