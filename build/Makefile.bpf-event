@@ -73,11 +73,12 @@ ifneq ($(filter-out $(no-build-goals),$(or $(MAKECMDGOALS),all)),)
 endif
 ops      := $(filter $(patsubst $(M)/%.c,%,$(wildcard $(M)/*.c)),$(names))
 
-# The headers of the tree a module may use (<bpf/xxx.h> is lib/bpf/xxx.h, and
-# bpf_event.h with src/bpf-skel/ beside it), then those of the system: the
-# kernel UAPI headers of the kernel-headers package, as <linux/bpf.h> is
-# included by libbpf, and the standard C ones.
-MOD_INCLUDES := -I$(srctree)/lib -I$(srctree)/src -I$(srctree)
+# The headers of the tree a module may use (<bpf/xxx.h> is lib/bpf/xxx.h,
+# bpf_event.h with src/bpf-skel/ beside it, and <linux/bpf.h> /
+# <linux/btf.h> from include/uapi), then those of the system: the other
+# kernel UAPI headers of the kernel-headers package, and the standard C ones.
+MOD_INCLUDES := -I$(srctree)/lib -I$(srctree)/src -I$(srctree) \
+                -I$(srctree)/include/uapi
 
 override CFLAGS := -O2 -g -Wall -fPIC $(MOD_INCLUDES) $(CFLAGS)
 BPF_CFLAGS      := $(MOD_INCLUDES) -I$(skel-dir) -g -O2 -target bpf -D__TARGET_ARCH_$(SRCARCH)

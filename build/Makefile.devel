@@ -18,9 +18,10 @@
 #
 # Only the files a module may use are installed, by name, and not a directory
 # of them: the public headers of libbpf and the generated bpf_helper_defs.h,
-# src/bpf_event.h with the headers and the template of src/bpf-skel, and the
-# make rules. The kernel UAPI headers a module includes come from the
-# kernel-headers package of the system.
+# src/bpf_event.h with the headers and the template of src/bpf-skel, the
+# kernel UAPI headers libbpf includes (<linux/bpf.h>, <linux/bpf_common.h>,
+# <linux/btf.h>), and the make rules. The other kernel UAPI headers a module
+# includes come from the kernel-headers package of the system.
 #
 #     make devel-uninstall [DESTDIR=root] [DEVEL_DIR=/usr/lib64/perf-prof/build]
 #
@@ -74,7 +75,12 @@ libbpf-hdrs := $(addprefix lib/bpf/,$(filter-out skel_internal.h, \
                  libbpf_version.h usdt.bpf.h))
 libbpf-gen  := lib/bpf/bpf_helper_defs.h
 
-files := $(rules) $(perf-prof-hdrs) $(libbpf-hdrs) $(libbpf-gen)
+# The kernel UAPI headers libbpf includes. A module is compiled against these,
+# not against the kernel-headers of the system, which may be older.
+uapi-hdrs := include/uapi/linux/bpf.h include/uapi/linux/bpf_common.h \
+             include/uapi/linux/btf.h
+
+files := $(rules) $(perf-prof-hdrs) $(libbpf-hdrs) $(libbpf-gen) $(uapi-hdrs)
 
 devel-install: $(addprefix $(srctree)/,$(libbpf-gen) build/fixdep)
 	@echo '  INSTALL $(dest)'
