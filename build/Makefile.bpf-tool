@@ -73,7 +73,7 @@ ifneq ($(filter-out $(no-build-goals),$(or $(MAKECMDGOALS),all)),)
   ifeq ($(names),)
     $(error $(M): no *.bpf.c)
   endif
-  missing := $(foreach n,$(names),$(if $(wildcard $(M)/$(n).c),,$(n).c))
+  missing := $(strip $(foreach n,$(names),$(if $(wildcard $(M)/$(n).c),,$(n).c)))
   ifneq ($(missing),)
     $(error $(M): standalone tool needs $(missing) with main())
   endif
