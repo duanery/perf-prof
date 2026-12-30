@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: GPL-2.0
+###
+# Build the standalone BPF binaries of a directory outside the tree. Each
+# binary is a libbpf program of its own: it does not use bpf_event.h, is not
+# loaded by perf-prof, and is not a bpf:xxx event source.
+#
+#     make M=dir TOOL=1 [VMLINUX_BTF=file]     dir/xxx.bpf.c + dir/xxx.c -> dir/xxx
+#     make M=dir TOOL=1 install [DESTDIR=root] [BINDIR=/usr/local/bin]
+#     make M=dir TOOL=1 uninstall [DESTDIR=root] [BINDIR=/usr/local/bin]
+#     make M=dir TOOL=1 clean                   what the build made in dir
+#
+# Run from the top Makefile of perf-prof, which forwards to this file when
+# TOOL=1, or from the build tree of perf-prof-devel, which is the same file
+# on the same layout. Event sources of another directory are built by
+# Makefile.bpf-event (make M=dir, without TOOL=1). For every dir/xxx.bpf.c:
+#
+#     dir/xxx.bpf.c    an ordinary libbpf program
+#     dir/xxx.h        optional, types shared with userspace
+#     dir/xxx.c        required, userspace with main(): open, load, attach,
+#                      read maps or buffers, print
+#     dir/vmlinux.h    the kernel types the program is compiled against. Kept
+#                      if given; otherwise dumped from VMLINUX_BTF, by default
+#                      the running kernel's
+#
+#  -> dir/xxx, linked with the static libbpf of this tree (lib/bpf/libbpf.a)
+#     and the system's libelf and zlib. It does not depend on perf-prof.
+#
+# A tool takes no configuration of perf-prof: it is compiled with the flags
+# below alone, over the headers of this tree and those of the system. The
+# include path has no src/, so bpf_event.h is not found. That makes the build
+# inside the source tree and the one from perf-prof-devel use the same
+# command lines.
+#
+
+PHONY := all install uninstall clean
+all:
+
+ifeq ($(V),1)
+  quiet =
+  Q =
+else
+  quiet=quiet_
+  Q=@
+endif
+
+build-dir := $(srctree)/build
+fixdep := $(build-dir)/fixdep
+libbpf-a := $(srctree)/lib/bpf/libbpf.a
+
+include $(build-dir)/Build.include
+include $(srctree)/scripts/Makefile.include
+include $(srctree)/scripts/Makefile.arch
+
+ifeq ($(strip $(M)),)
+  $(error Usage: make M=<dir of the xxx.bpf.c> TOOL=1 [install|uninstall|clean])
+endif
+# clean and uninstall build nothing.
+no-build-goals := clean uninstall
+ifneq ($(filter-out $(no-build-goals),$(or $(MAKECMDGOALS),all)),)
+  ifeq ($(wildcard $(srctree)/lib/bpf/bpf_helper_defs.h),)
+    $(error $(srctree) has no lib/bpf/bpf_helper_defs.h: build perf-prof with BPF there first)
+  endif
+  ifeq ($(wildcard $(libbpf-a)),)
+    $(error $(srctree) has no lib/bpf/libbpf.a: build perf-prof with BPF there first)
+  endif
+endif
+override M := $(abspath $(M))
+ifeq ($(wildcard $(M)/.),)
+  $(error $(M): no such directory)
+endif
+names := $(patsubst $(M)/%.bpf.c,%,$(wildcard $(M)/*.bpf.c))
+ifneq ($(filter-out $(no-build-goals),$(or $(MAKECMDGOALS),all)),)
+  ifeq ($(names),)
+    $(error $(M): no *.bpf.c)
+  endif
+  missing := $(foreach n,$(names),$(if $(wildcard $(M)/$(n).c),,$(n).c))
+  ifneq ($(missing),)
+    $(error $(M): standalone tool needs $(missing) with main())
+  endif
+endif
+
+# libbpf headers (<bpf/xxx.h> is lib/bpf/xxx.h) and the kernel UAPI headers
+# libbpf includes, then those of the system. No src/: a tool does not use
+# bpf_event.h.
+TOOL_INCLUDES := -I$(srctree)/lib -I$(srctree) -I$(srctree)/include/uapi
+
+override CFLAGS := -O2 -g -Wall $(TOOL_INCLUDES) $(CFLAGS)
+BPF_CFLAGS      := $(TOOL_INCLUDES) -I$(M) -g -O2 -target bpf -D__TARGET_ARCH_$(SRCARCH)
+
+bpf-target  := $(names:%=$(M)/%.bpf.o)
+skel-target := $(names:%=$(M)/%.skel.h)
+obj-target  := $(names:%=$(M)/%.o)
+bin-target  := $(names:%=$(M)/%)
+
+# vmlinux.h is ours to regenerate and clean only when we dumped it (it has a .cmd).
+VMLINUX_BTF ?= /sys/kernel/btf/vmlinux
+ifeq ($(wildcard $(M)/vmlinux.h),)
+  vmlinux-target := $(M)/vmlinux.h
+else ifneq ($(wildcard $(M)/.vmlinux.h.cmd),)
+  vmlinux-target := $(M)/vmlinux.h
+endif
+
+quiet_cmd_bpf_o_c = BPF     $@
+      cmd_bpf_o_c = $(CLANG) -Wp,-MD,$(depfile) -Wp,-MT,$@ $(BPF_CFLAGS) \
+                    -c -o $@ $< && $(LLVM_STRIP) -g $@
+
+quiet_cmd_bpf_skel_h = GEN-SKL $@
+      cmd_bpf_skel_h = $(BPFTOOL) gen skeleton $< > $@
+
+quiet_cmd_vmlinux_h = VMLINUX $@
+      cmd_vmlinux_h = $(BPFTOOL) btf dump file $< format c > $@
+
+tool-c_flags = -Wp,-MD,$(depfile) -Wp,-MT,$@ $(CFLAGS)
+quiet_cmd_cc_o_c = CC      $@
+      cmd_cc_o_c = $(CC) $(tool-c_flags) -c -o $@ $<
+
+quiet_cmd_ld_bin = LD      $@
+      cmd_ld_bin = $(CC) -o $@ $(filter %.o,$^) $(libbpf-a) -lelf -lz
+
+ifneq ($(vmlinux-target),)
+$(vmlinux-target): $(VMLINUX_BTF) FORCE
+	$(call if_changed,vmlinux_h)
+endif
+
+$(bpf-target): $(M)/%.bpf.o: $(M)/%.bpf.c $(vmlinux-target) FORCE
+	$(call if_changed_dep,bpf_o_c)
+
+$(skel-target): $(M)/%.skel.h: $(M)/%.bpf.o FORCE
+	$(call if_changed,bpf_skel_h)
+
+# xxx.c includes the skeleton, which has no dependency edge to it until fixdep has run.
+$(obj-target): $(M)/%.o: $(M)/%.c FORCE | $(M)/%.skel.h
+	$(call if_changed_dep,cc_o_c)
+
+$(bin-target): $(M)/%: $(M)/%.o $(libbpf-a) FORCE
+	$(call if_changed,ld_bin)
+
+all: $(bin-target)
+	@:
+
+BINDIR ?= /usr/local/bin
+
+install: all
+	@echo '  INSTALL $(DESTDIR)$(BINDIR)'
+	$(Q)install -d -m 0755 $(DESTDIR)$(BINDIR)
+	$(Q)install -m 0755 $(sort $(bin-target)) $(DESTDIR)$(BINDIR)
+
+# install's copies of this M only. Other files in the directory stay.
+installed-bin := $(addprefix $(DESTDIR)$(BINDIR)/,$(notdir $(bin-target)))
+
+uninstall:
+	@echo '  UNINSTALL $(DESTDIR)$(BINDIR)'
+	$(Q)$(RM) $(installed-bin)
+
+clean:
+	$(Q)$(RM) $(bpf-target) $(skel-target) $(obj-target) $(bin-target) \
+	          $(if $(wildcard $(M)/.vmlinux.h.cmd),$(M)/vmlinux.h) $(M)/.*.cmd $(M)/.*.d
+
+.PRECIOUS: $(bpf-target) $(skel-target) $(obj-target) $(vmlinux-target)
+
+PHONY += FORCE
+FORCE:
+
+targets   := $(wildcard $(vmlinux-target) $(bpf-target) $(skel-target) $(obj-target) $(bin-target))
+cmd_files := $(wildcard $(foreach f,$(targets),$(dir $(f)).$(notdir $(f)).cmd))
+ifneq ($(cmd_files),)
+  include $(cmd_files)
+endif
+
+.PHONY: $(PHONY)

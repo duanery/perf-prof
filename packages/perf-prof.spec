@@ -96,14 +96,18 @@ Kernel profiler based on perf_event and ebpf
 Summary:        Build tree of the external BPF event modules of perf-prof
 Requires:       %{name} = %{version}-%{release}
 Requires:       make, gcc, clang, llvm, bpftool, kernel-headers
+Requires:       elfutils-libelf-devel, zlib-devel
 
 %description devel
 What building a BPF event module (bpf:xxx, loaded by perf-prof from
-%{LIB_DIR}/bpf-events and $PERF_PROF_BPF_EVENT_PATH) takes, without the source of
-perf-prof, as kernel-devel is for the modules of the kernel:
+%{LIB_DIR}/bpf-events and $PERF_PROF_BPF_EVENT_PATH) or a standalone BPF binary
+takes, without the source of perf-prof, as kernel-devel is for the modules of
+the kernel:
 
     make -C %{DEVEL_DIR} M=$PWD          # $PWD/xxx.bpf.c -> $PWD/xxx.event.so
     make -C %{DEVEL_DIR} M=$PWD install  # and into %{LIB_DIR}/bpf-events
+    make -C %{DEVEL_DIR} M=$PWD TOOL=1   # $PWD/xxx.bpf.c + xxx.c -> $PWD/xxx
+    make -C %{DEVEL_DIR} M=$PWD TOOL=1 install  # and into /usr/local/bin
 
 See the example in %{_docdir}/%{name}-devel/examples. Install it at the version
 of perf-prof: a module built for another BPF event ABI is refused.
@@ -146,8 +150,9 @@ make install DESTDIR=%{buildroot}
 %endif
 
 %if %{has_btf}
-# The build tree of the BPF event modules: the rules (the Makefile of this
-# tree), the headers of libbpf and of perf-prof a module may use.
+# The build tree of the BPF event modules and standalone binaries: the rules
+# (the Makefile of this tree), the headers of libbpf and of perf-prof a
+# module may use, and libbpf.a for a standalone binary to link.
 %if %{standalone}
 make PYTHON=%{_builddir}/python/bin/python3 PYTHON_HOME=%{PYTHON_DIR} devel-install DESTDIR=%{buildroot} DEVEL_DIR=%{DEVEL_DIR}
 %else

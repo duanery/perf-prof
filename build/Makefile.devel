@@ -1,23 +1,27 @@
 # SPDX-License-Identifier: GPL-2.0
 ###
-# Install what building a BPF event module needs, so that it can be built on a
-# machine without the source of perf-prof, as the build tree of the kernel
-# (/lib/modules/$(uname -r)/build) is for the modules of the kernel:
+# Install what building a BPF event module or a standalone BPF binary needs,
+# so that it can be built on a machine without the source of perf-prof, as
+# the build tree of the kernel (/lib/modules/$(uname -r)/build) is for the
+# modules of the kernel:
 #
 #     make devel-install [DESTDIR=root] [DEVEL_DIR=/usr/lib64/perf-prof/build]
 #
 # to be run from the top Makefile after perf-prof is built (it takes the
-# generated lib/bpf/bpf_helper_defs.h and build/fixdep of that build). Then,
-# anywhere:
+# generated lib/bpf/bpf_helper_defs.h, lib/bpf/libbpf.a and build/fixdep of
+# that build). Then, anywhere:
 #
 #     make -C /usr/lib64/perf-prof/build M=dir [VMLINUX_BTF=file]
+#     make -C /usr/lib64/perf-prof/build M=dir TOOL=1
 #
-# which is "make M=dir" of the source tree (build/Makefile.bpf-event), on the
-# same layout of files, with the same Makefile: the top Makefile of this tree,
-# whose rules for a module read nothing of the configuration of perf-prof.
+# which is "make M=dir" / "make M=dir TOOL=1" of the source tree
+# (build/Makefile.bpf-event, build/Makefile.bpf-tool), on the same layout of
+# files, with the same Makefile: the top Makefile of this tree, whose rules
+# for a module or a tool read nothing of the configuration of perf-prof.
 #
-# Only the files a module may use are installed, by name, and not a directory
-# of them: the public headers of libbpf and the generated bpf_helper_defs.h,
+# Only the files a module or a tool may use are installed, by name, and not a
+# directory of them: the public headers of libbpf, the generated
+# bpf_helper_defs.h and the static libbpf.a (standalone binaries link it),
 # src/bpf_event.h with the headers and the template of src/bpf-skel, the
 # kernel UAPI headers libbpf includes (<linux/bpf.h>, <linux/bpf_common.h>,
 # <linux/btf.h>), and the make rules. The other kernel UAPI headers a module
@@ -50,14 +54,14 @@ endif
 ifneq ($(filter devel-install,$(MAKECMDGOALS)),)
 -include $(OUTPUT).config-detected
 ifneq ($(CONFIG_LIBBPF),y)
-  $(error perf-prof is built without BPF (no kernel BTF, or not built yet): no BPF event module can be built)
+  $(error perf-prof is built without BPF (no kernel BTF, or not built yet): no BPF event module or standalone binary can be built)
 endif
 endif
 
 # The rules of the build, as the top Makefile includes them.
 rules := Makefile scripts/Makefile.include scripts/Makefile.arch \
          build/Makefile.include build/Build.include build/Makefile.bpf-event \
-         build/fixdep
+         build/Makefile.bpf-tool build/fixdep
 
 # The headers of perf-prof a module may use: the registration interface, the
 # conventions of a BPF program (src/bpf-skel/*.bpf.h, with perf_output.bpf.h
@@ -74,15 +78,18 @@ libbpf-hdrs := $(addprefix lib/bpf/,$(filter-out skel_internal.h, \
                  bpf_helpers.h bpf_tracing.h bpf_endian.h bpf_core_read.h \
                  libbpf_version.h usdt.bpf.h))
 libbpf-gen  := lib/bpf/bpf_helper_defs.h
+# Linked into a standalone binary by make M=dir TOOL=1. Event modules do not
+# use it: they bind to the libbpf of perf-prof when loaded.
+libbpf-static := lib/bpf/libbpf.a
 
 # The kernel UAPI headers libbpf includes. A module is compiled against these,
 # not against the kernel-headers of the system, which may be older.
 uapi-hdrs := include/uapi/linux/bpf.h include/uapi/linux/bpf_common.h \
              include/uapi/linux/btf.h
 
-files := $(rules) $(perf-prof-hdrs) $(libbpf-hdrs) $(libbpf-gen) $(uapi-hdrs)
+files := $(rules) $(perf-prof-hdrs) $(libbpf-hdrs) $(libbpf-gen) $(libbpf-static) $(uapi-hdrs)
 
-devel-install: $(addprefix $(srctree)/,$(libbpf-gen) build/fixdep)
+devel-install: $(addprefix $(srctree)/,$(libbpf-gen) $(libbpf-static) build/fixdep)
 	@echo '  INSTALL $(dest)'
 	$(Q)rm -rf $(dest) && mkdir -p $(dest)
 	$(Q)cd $(srctree) && cp --parents -t $(dest) $(files)
