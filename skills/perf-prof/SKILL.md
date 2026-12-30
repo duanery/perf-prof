@@ -341,6 +341,8 @@ perf-prof top -h
    `xxx.event.so`（有源码：`make M=dir`；装了 `perf-prof-devel`：`make -C /usr/lib64/perf-prof/build M=$PWD`；
    可按目标内核如 vmf 的 `vmlinux.h` 编译；模块须属 root、当前用户或 sudo 用户，其他人不可写），放在
    `/usr/lib64/perf-prof/bpf-events/` 或 `PERF_PROF_BPF_EVENT_PATH` 指定的目录，自动加载：
+   同一套构建树也能把另一个目录里的 `xxx.bpf.c` + 带 `main()` 的 `xxx.c` 编成独立二进制（`make M=dir TOOL=1`，
+   静态链接 `libbpf.a`，不经过 perf-prof）；事件源与独立二进制不要放在同一个目录。
    ```bash
    perf-prof list bpf                                  # 列出
    perf-prof trace -e bpf:sched_rundelay help          # 说明与字段

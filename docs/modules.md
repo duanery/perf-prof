@@ -276,6 +276,9 @@ perf-prof 的分析器建立在一组公共模块上：事件的打开与分发�
     源码树里 `make install`（`build/Makefile.install`，RPM 的 `%install` 也调它）建好模块加载用的
     `/usr/lib64/perf-prof/bpf-events`，但 `make uninstall` 不删 `make M=dir install` 装进去的模块（由 `make M=dir uninstall` 删）。设计见
     [plans/2026-11-27-bpf-event-module-design.md](plans/2026-11-27-bpf-event-module-design.md)。
+    独立二进制与事件源分目录：`make M=dir TOOL=1`（`build/Makefile.bpf-tool`）要求每个 `xxx.bpf.c` 配带 `main()` 的 `xxx.c`，
+    静态链接 devel 树的 `libbpf.a`，产出可独立执行的 `xxx`；`TOOL=1 install` 装到 `/usr/local/bin`。这条路径不使用 `bpf_event.h`，
+    也不注册 `bpf:xxx`。`devel-install` 因此一并安装 `lib/bpf/libbpf.a`。
 - **注意事项**：
   - **模块的 ABI**：`BPF_EVENT_ABI` 覆盖 `struct bpf_event_skel` / `bpf_event_ops` / `bpf_event_scope` 与两个注册函数，
     改动后已编译的模块无法兼容时加一，模块按版本被拒绝而不是崩溃。名字先注册者得（内置源不会被模块替换），模块的 ops

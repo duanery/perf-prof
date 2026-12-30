@@ -383,9 +383,10 @@ make -C /usr/lib64/perf-prof/build M=$HOME/wakeup uninstall # 删掉装进去的
 make -C /usr/lib64/perf-prof/build M=$HOME/wakeup clean     # 清理编译产物
 ```
 
-这个目录里的 `Makefile` 就是源码树根目录的 `Makefile`，只能带 `M=` 用；另有 libbpf 的公开头文件、`bpf_event.h`、
-`src/bpf-skel/` 的头文件与模板、构建规则和 `fixdep`，没有内核头文件。
+这个目录里的 `Makefile` 就是源码树根目录的 `Makefile`，只能带 `M=` 用；另有 libbpf 的公开头文件、静态库 `libbpf.a`、
+`bpf_event.h`、`src/bpf-skel/` 的头文件与模板、构建规则和 `fixdep`，没有内核头文件。
 自己从源码树生成：`make devel-install [DESTDIR=<root>] [DEVEL_DIR=/usr/lib64/perf-prof/build]`。
+`libbpf.a` 只给独立二进制链接（第 10 节），事件模块加载时仍绑定 perf-prof 自己的 libbpf。
 
 ## 5 编译选项
 
@@ -529,3 +530,30 @@ export PERF_PROF_BPF_EVENT_PATH=$PWD                   # 调试时加载
 perf-prof list bpf; perf-prof trace -e bpf:xxx help    # 确认加载
 sudo -E perf-prof trace -e 'bpf:xxx/EXPR/' -C 0-3      # 使用
 ```
+
+## 10 独立二进制
+
+一个 `xxx.bpf.c` 只走一条路：事件源，或独立二进制。两者放在**不同目录**编译，安装路径也不同。
+独立二进制是普通的 libbpf 程序，自己 `open` / `load` / `attach`、读 map 或 buffer、打印；
+不使用 `bpf_event.h`，不注册 `bpf:xxx`，也不由 perf-prof 加载。运行不依赖 perf-prof。
+
+目录 `M` 里每个 `xxx.bpf.c` 对应一个程序 `xxx`：
+
+| 文件 | 必需 | 说明 |
+|---|---|---|
+| `xxx.bpf.c` | 是 | 普通 libbpf 程序，不要求 `BPF_EVENT_DESC()`、`perf_events` 或表达式过滤 |
+| `xxx.c` | 是 | 带 `main()` 的用户态。缺文件则 make 报错；没有 `main()` 则链接失败 |
+| `xxx.h` | 否 | BPF 与用户态共用的类型 |
+| `vmlinux.h` | 否 | 与事件源相同 |
+
+```bash
+make M=$HOME/wakeup-tool TOOL=1              # 产出 $HOME/wakeup-tool/xxx
+make M=$HOME/wakeup-tool TOOL=1 install      # 装进 /usr/local/bin，BINDIR= 可改
+make M=$HOME/wakeup-tool TOOL=1 uninstall    # 删掉装进去的同名二进制
+make M=$HOME/wakeup-tool TOOL=1 clean        # 清理编译产物
+```
+
+装了 `perf-prof-devel` 时把上面的 `make` 换成 `make -C /usr/lib64/perf-prof/build`。
+链接的是 devel 树里的 `lib/bpf/libbpf.a`，以及系统的 libelf、zlib；`ldd xxx` 不应出现 `libbpf.so`。
+编译用户态时的头文件路径不含 `src/`，因此 `#include <bpf_event.h>` 会失败。
+链接还需要 `elfutils-libelf-devel` 与 `zlib-devel`。
