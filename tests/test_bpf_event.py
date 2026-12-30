@@ -585,6 +585,8 @@ def test_module_devel(monkeypatch):
         # Nothing in it names the source tree.
         flags = open(build + '/Makefile').read()
         assert SRCTREE not in flags
+        assert os.path.isfile(build + '/lib/bpf/libbpf.a')
+        assert os.path.isfile(build + '/build/Makefile.bpf-tool')
         mod = os.path.join(top, 'mod')
         os.mkdir(mod, 0o755)
         for f in ('ext_switch.bpf.c', 'ext_switch.h', 'ext_switch.c'):
